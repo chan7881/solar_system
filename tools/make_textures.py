@@ -14,8 +14,7 @@ Image.MAX_IMAGE_PIXELS = None
 OUT = Path(__file__).resolve().parent.parent / 'textures'
 SIZE = (2048, 1024)
 
-SOURCES = {
-    'mercury': 'mercury665.tif',  # USGS MESSENGER MDIS MD3 Color 665m
+SOURCES = {  # 수성은 tools/make_mercury.py(흑백 원본을 흘려 받는다)
     'earth': 'earth5400.jpg',     # NASA Blue Marble NG 2004-04 topo·bathy
     'mars': 'mars925.tif',        # USGS Viking Global Color Mosaic 925m
     'jupiter': 'jupiter.tif',     # NASA/JPL/SSI PIA07782
