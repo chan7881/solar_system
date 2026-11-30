@@ -6,7 +6,10 @@ import { RING_EDGES, ringSlantLevels } from './rings.js';
 import { NIGHT_GLSL, RIM_GLSL } from './atmosphere.js';
 import { RING_LIGHT_GLSL, RING_SHADOW_GLSL, RING_SLANT_GLSL, ringAlbedoGLSL } from './rings_glsl.js';
 import { MOONS, systemOffsets, moonTrailCache } from './moons.js';
-import { RATES, REALTIME, clampRate, rateText, advanceMs, navGroups, systemOf, LAYERS, defaultLayers, bodyShown, GROUP_LAYER } from './nav.js';
+import { RATES, REALTIME, clampRate, rateText, advanceMs, navGroups, systemOf, LAYERS, defaultLayers, bodyShown, GROUP_LAYER, NAV_SECTIONS, nextOpenProbe } from './nav.js';
+import { initProbes } from './probe_scene.js';
+import { PROBES, milestoneMs, yearsText } from './probe_list.js';
+import { absPos } from './extremes.js';
 import { SHAPED, SHAPE_REACH, parseShape, shapeUV } from './shapes.js';
 import { production, ionLength, comaRadius, ionDirection, dustTail, dustSamples, stateFrom } from './comets.js';
 import { distanceKm, distanceText, diameterOf, fmtDiameter, ratioText, defaultPair, compareLayout, visibleMid, extremeText, fmtKm, fmtAU, fmtDay } from './tools.js';
@@ -785,6 +788,12 @@ for (const b of bodies) {
   b.nameEl = el.querySelector('.name');
 }
 
+// 탐사선(byKey에 천체처럼 들어간다 — bodies에는 없음)
+const probeScene = initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene: eclipticToScene, absPos, bodyAxes,
+  onPick: key => { probeScene.select(key); setProbeOpen(key); flyTo(key); } });
+// 도구(궤도 보기·거리 재기)는 천체만 다룬다 — 탐사선을 보고 있으면 그 탐사선이 있는 영역의 천체로
+const bodyFocus = () => (byKey[state.focus].isProbe ? byKey[state.focus].center ?? 'earth' : state.focus);
+
 const tmp = new THREE.Vector3();
 // 천체의 화면 위치 — 앞뒤는 카메라 좌표로 판정한다(먼 천체는 투영 z가 반올림돼 1이 되므로 z<1로는 못 가린다)
 function project(b) {
@@ -799,7 +808,7 @@ function updateLabels() {
   const W = stageW, H = stageH;
   const ppr = pxPerRad();
   const placed = [];
-  const order = [state.focus, ...PRIORITY.filter(k => k !== state.focus)];
+  const order = [...(byKey[state.focus].isProbe ? [] : [state.focus]), ...PRIORITY.filter(k => k !== state.focus)];
   const scr = {};
   for (const b of bodies) { scr[b.key] = project(b); scr[b.key].pr = (b.reach / scr[b.key].dist) * ppr; }
   // 더 가까운 천체의 원판 뒤에 숨은 천체 — 이름표가 원판 위에 떠 보이지 않게
@@ -846,6 +855,8 @@ const stageEl = document.getElementById('stage');
 const sbList = document.getElementById('sb-list');
 const NARROW = matchMedia('(max-width: 759px)');
 const navButtons = {}; // key → 목록 단추
+let openProbe = null; // 마일스톤을 펼친 탐사선
+const probeRows = {}; // 탐사선 key → { btn, box, range }
 const subs = {};       // 모천체 key → { tog, box }
 const OVERVIEW_DIR = new THREE.Vector3(0, Math.sin(OVERVIEW_TILT), Math.cos(OVERVIEW_TILT));
 const css = c => '#' + new THREE.Color(c).getHexString();
@@ -1099,25 +1110,102 @@ function chooseView(v) {
 
 {
   const g = navGroups(bodies);
-  sbList.appendChild(el('div', 'sb-sec', '전체 보기'));
+  // 묶음마다 머리(누르면 접고 펼침)와 내용 — 처음 펼침은 nav.js NAV_SECTIONS
+  const box = {};
+  for (const sec of NAV_SECTIONS) {
+    if (sec.key === 'other' && !g.other.length) continue; // 행성·위성이 아닌 천체가 생기면 「기타」로 모은다
+    const head = el('button', 'sb-sec');
+    head.type = 'button';
+    head.innerHTML = `<span>${sec.name}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const b = el('div', 'sb-group');
+    b.id = `grp-${sec.key}`;
+    head.setAttribute('aria-controls', b.id);
+    const set = open => { head.setAttribute('aria-expanded', String(open)); b.hidden = !open; };
+    head.addEventListener('click', () => set(b.hidden));
+    set(sec.open);
+    sbList.append(head, b);
+    box[sec.key] = b;
+  }
   for (const v of VIEWS) {
     const btn = itemButton({ name: v.name, color: 0x445066 }, () => chooseView(v));
     btn.querySelector('.sw').style.borderRadius = '2px';
     viewButtons[v.key] = btn;
-    sbList.appendChild(btn);
+    box.views.appendChild(btn);
   }
-  sbList.appendChild(el('div', 'sb-sec', '태양'));
-  if (g.sun) addEntry(sbList, { body: g.sun, moons: [] });
-  sbList.appendChild(el('div', 'sb-sec', '행성'));
-  for (const e of g.planets) addEntry(sbList, e);
-  sbList.appendChild(el('div', 'sb-sec', '왜행성'));
-  for (const e of g.dwarfs) addEntry(sbList, e);
-  sbList.appendChild(el('div', 'sb-sec', '혜성'));
-  for (const e of g.comets) addEntry(sbList, e);
-  if (g.other.length) { // 행성·위성이 아닌 천체가 생기면 「기타」로 모은다
-    sbList.appendChild(el('div', 'sb-sec', '기타'));
-    for (const e of g.other) addEntry(sbList, e);
-  }
+  if (g.sun) addEntry(box.sun, { body: g.sun, moons: [] });
+  for (const e of g.planets) addEntry(box.planets, e);
+  for (const e of g.dwarfs) addEntry(box.dwarfs, e);
+  for (const e of g.comets) addEntry(box.comets, e);
+  for (const e of g.other) addEntry(box.other, e);
+  for (const p of PROBES) addProbeEntry(box.probes, p);
+}
+
+// ---------- 탐사선 목록 · 마일스톤 ----------
+// 누르면 그 탐사선을 고르고(궤적·레이어 켬) 아래에 마일스톤을 펼친다 — 한 번에 하나만(nextOpenProbe).
+// 지금 시각이 기간 안이면 그 탐사선으로 날아간다. 기간 밖이면 회색 — 마일스톤만 펼친다
+function setProbeOpen(key) {
+  openProbe = key;
+  for (const [k, r] of Object.entries(probeRows)) { r.box.hidden = k !== key; r.btn.setAttribute('aria-expanded', String(k === key)); }
+}
+function addProbeEntry(parentEl, p) {
+  const btn = itemButton({ name: p.name, color: 0x8a8785 }, () => pickProbe(p.key, true));
+  btn.classList.add('probe-item');
+  const yr = el('span', 'yrs');
+  btn.appendChild(yr);
+  const mbox = el('div', 'sb-sub ms-list');
+  mbox.id = `ms-${p.key}`;
+  mbox.hidden = true;
+  btn.setAttribute('aria-controls', mbox.id);
+  btn.setAttribute('aria-expanded', 'false');
+  navButtons[p.key] = btn;
+  const row = { btn, box: mbox, range: null };
+  probeRows[p.key] = row;
+  probeScene.rangeMs(p.key).then(r => {
+    row.range = r;
+    yr.textContent = yearsText(r, !!p.open);
+    for (const m of p.milestones) {
+      const when = new Date(milestoneMs(m, r));
+      const b = el('button', 'sb-item ms-item');
+      b.type = 'button';
+      b.innerHTML = `<span class="ms-date">${when.getUTCFullYear()}.${when.getUTCMonth() + 1}.${when.getUTCDate()}</span><span>${m[1]}</span>`;
+      b.addEventListener('click', () => goMilestone(p.key, m));
+      mbox.appendChild(b);
+    }
+    markProbeRows();
+  }, e => console.warn('탐사선 기간을 못 받음', p.key, e));
+  parentEl.append(btn, mbox);
+}
+// 기간 밖 탐사선은 회색 — 시각이 바뀌면 다시 본다(updateClock)
+function markProbeRows() {
+  for (const r of Object.values(probeRows)) r.btn.classList.toggle('off', !!r.range && !probeScene.activeIn(r.range, state.simMs));
+}
+async function pickProbe(key, toggle) {
+  setProbeOpen(toggle ? nextOpenProbe(openProbe, key) : key);
+  probeScene.select(key);
+  if (!state.layers.probes) setLayer('probes', true);
+  const r = probeRows[key].range;
+  if (!r || !probeScene.activeIn(r, state.simMs)) return;
+  await probeScene.load(key);
+  placeNow();
+  flyTo(key); // 폰에서도 목록을 닫지 않는다 — 펼친 마일스톤을 이어서 고르게
+}
+// 시각을 옮기거나 자료를 막 받은 뒤 — 날아가기가 거리를 옛 위치로 재지 않게 위치부터 옮긴다
+function placeNow() {
+  const jd = julianDateTT(state.simMs);
+  updatePositions(jd);
+  probeScene.place(jd, { layerOn: state.layers.probes, focus: state.focus, flyFrom: state.fly?.from });
+}
+// 마일스톤: 시각을 그때로 옮기고(멈춤) 그 장면의 천체(또는 탐사선)로 날아간다
+async function goMilestone(key, m) {
+  const r = probeRows[key].range;
+  probeScene.select(key);
+  if (!state.layers.probes) setLayer('probes', true);
+  await probeScene.load(key);
+  if (key === 'cassini') await probeScene.load('huygens');
+  state.simMs = milestoneMs(m, r);
+  state.live = false; state.paused = true; state.atEdge = false;
+  placeNow();
+  choose(m[2] === 'probe' ? key : m[2]);
 }
 
 const sidebarEl = document.getElementById('sidebar');
@@ -1148,6 +1236,7 @@ function markFocus() {
     navButtons[b.key]?.setAttribute('aria-current', String(b.key === state.focus && !state.view));
     b.label.classList.toggle('focus', b.key === state.focus);
   }
+  for (const p of PROBES) navButtons[p.key]?.setAttribute('aria-current', String(p.key === state.focus));
   const sys = systemOf(bodies, state.focus);
   if (sys) setExpanded(sys, true);
 }
@@ -1203,7 +1292,7 @@ legend.innerHTML = [...GROUP_NAMES.map((n, i) => [n, GROUP_COLORS[i]]), ['오르
   const sec = t => lyList.appendChild(el('div', 'sb-sec', t));
   lyList.appendChild(layerItem('ui'));
   sec('천체');
-  for (const k of ['planets', 'dwarfs', 'comets']) lyList.appendChild(layerItem(k));
+  for (const k of ['planets', 'dwarfs', 'comets', 'probes']) lyList.appendChild(layerItem(k));
   sec('소천체 무리');
   for (const k of ['belt', 'kuiper', 'oort']) lyList.appendChild(layerItem(k));
   lyList.append(layerItem('groupColors', true), legend); // 무리 전체(소행성대~오르트 구름)에 걸리는 색 구분
@@ -1277,6 +1366,7 @@ const dateFmt = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: 'long
 let lastWhen = '';
 function updateClock() {
   dateEl.textContent = dateFmt.format(state.simMs);
+  markProbeRows();
   rateEl.textContent = state.atEdge ? '멈춤 · 1800~2050년 끝' : rateText(state);
   rateEl.classList.toggle('live', state.live);
   rateInput.classList.toggle('real', state.rateIdx === REALTIME);
@@ -1342,12 +1432,13 @@ function setTool(t) {
   if (t && NARROW.matches) { setSidebar(false); setLayerPanel(false); } // 폰에서는 한쪽만 연다
   if (t === 'orbit') {
     orbitEl.hidden = false; // 카드 높이를 재려면 먼저 보여야 한다(goOrbit)
-    state.orbitKey = state.focus === 'sun' ? 'earth' : state.focus;
+    const bf = bodyFocus();
+    state.orbitKey = bf === 'sun' ? 'earth' : bf;
     orbitSel.value = state.orbitKey;
     lastOrbit = '';
     goOrbit();
   } else if (t) {
-    state.pair[t] = defaultPair(state.focus);
+    state.pair[t] = defaultPair(bodyFocus());
     pickers[t].forEach((sel, i) => { sel.value = state.pair[t][i]; });
     if (t === 'dist') { distEl.hidden = false; goDist(); } // 창 높이를 재려면 먼저 보여야 한다
   }
@@ -2054,6 +2145,8 @@ function updateExposure(fp) {
       : lightScale(dRef, Math.hypot(b.pos[0] - sp[0], b.pos[1] - sp[1], b.pos[2] - sp[2]), albedoRatio(b.albedo.ref, refF)));
   }
 }
+let frameFocus = null;
+const probeLabels = placed => probeScene.updateLabels(placed, { stageW, stageH, viewH, focus: state.focus, labels: state.layers.labels, icons: state.layers.icons, pxPerRad: pxPerRad() });
 let lastT = performance.now();
 function step(now = performance.now()) {
   const dt = THREE.MathUtils.clamp((now - lastT) / 1000, 0, 0.25); // 그림 틀 시각이 앞설 수 있어 음수를 막는다
@@ -2066,6 +2159,9 @@ function step(now = performance.now()) {
   }
   const jd = julianDateTT(state.simMs);
   updatePositions(jd);
+  probeScene.place(jd, { layerOn: state.layers.probes, focus: state.focus, flyFrom: state.fly?.from });
+  // 보던 탐사선의 기간이 끝나면(시각을 옮겼거나 흘러서) 그 탐사선이 있던 천체로 간다 — 빈 점을 보고 있지 않게
+  if (byKey[state.focus].isProbe && !byKey[state.focus].active && byKey[state.focus].center && !state.fly) flyTo(byKey[state.focus].center);
   const fp = focusPosition(now);
   updateExposure(fp);
   const ppr = pxPerRad();
@@ -2096,6 +2192,13 @@ function step(now = performance.now()) {
       b.orbitLine.position.copy(b.mesh.position);
     }
   }
+  // 탐사선 — 궤적 기준은 보는 천체(탐사선을 보면 그때 탐사선이 있던 영역의 천체)
+  if (state.focus !== frameFocus) {
+    const f = byKey[state.focus];
+    if (!f.isProbe) { probeScene.setFrame(state.focus); frameFocus = state.focus; }
+    else if (f.active && f.center) { probeScene.setFrame(f.center); frameFocus = state.focus; }
+  }
+  probeScene.update(jd, fp, { focus: state.focus, pxPerRad: ppr });
   if (!state.fly) controls.update();
   else camera.lookAt(controls.target);
   camera.updateMatrixWorld();
@@ -2105,7 +2208,7 @@ function step(now = performance.now()) {
   updateComets(jd);
   updateEarthAtmo();
   updateRings(); updateHaumeaRing(); updateJovianRings(jd); // 이번 장면의 카메라 위치로(고리 앞·뒷면 판정)
-  updateSky(updateGroupLabels(updateLabels()));
+  updateSky(updateGroupLabels(probeLabels(updateLabels())));
   updateDist();
   updateExt(fp);
   updateOrbit(jd);
@@ -2152,7 +2255,7 @@ function refit() {
   if (state.tool === 'dist') distTop = distEl.offsetTop;
   if (state.tool === 'size') cmpHeadH = cmpHead.offsetHeight;
   if (!booted) return;
-  updateSky(updateGroupLabels(updateLabels()));
+  updateSky(updateGroupLabels(probeLabels(updateLabels())));
   draw();
 }
 let booted = false;
@@ -2175,4 +2278,4 @@ booted = true;
 renderer.setAnimationLoop(t => { step(t); draw(); });
 
 // 자동 확인용(백그라운드 탭에서는 requestAnimationFrame이 돌지 않는다)
-window.__app = { flareState, controls, comets, renderer, glowRT, state, step, draw, flyTo, camera, bodies: byKey, RATES, applyAtmosphere, setSidebar, setLayers, setLayer, cloud, oort, skyLines, VIEWS, chooseView, choose, setTool, distLine, cmpScene };
+window.__app = { probeScene, goMilestone, pickProbe, flareState, controls, comets, renderer, glowRT, state, step, draw, flyTo, camera, bodies: byKey, RATES, applyAtmosphere, setSidebar, setLayers, setLayer, cloud, oort, skyLines, VIEWS, chooseView, choose, setTool, distLine, cmpScene };

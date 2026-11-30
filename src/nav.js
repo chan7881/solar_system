@@ -61,6 +61,7 @@ export const LAYERS = [
   { key: 'planets', name: '행성', on: true },
   { key: 'dwarfs', name: '왜행성', on: true },
   { key: 'comets', name: '혜성', on: true },
+  { key: 'probes', name: '탐사선', on: false }, // 처음엔 끈다 — 목록에서 탐사선을 고르면 켠다
   { key: 'belt', name: '소행성대·트로이군', on: true },
   { key: 'kuiper', name: '카이퍼대', on: true },
   { key: 'oort', name: '오르트 구름', on: true },
@@ -98,3 +99,18 @@ export function bodyShown(list, key, layers, focus) {
 
 // 점 무리 번호(smallbodies.js GROUPS: 소행성대·힐다·트로이·카이퍼대) → 레이어
 export const GROUP_LAYER = ['belt', 'belt', 'belt', 'kuiper'];
+
+// ---------- 사이드바 묶음(아코디언) ----------
+// 묶음 순서와 처음 펼침 — 왜행성·혜성·탐사선은 접어 둔다(탐사선은 맨 아래)
+export const NAV_SECTIONS = [
+  { key: 'views', name: '전체 보기', open: true },
+  { key: 'sun', name: '태양', open: true },
+  { key: 'planets', name: '행성', open: true },
+  { key: 'dwarfs', name: '왜행성', open: false },
+  { key: 'comets', name: '혜성', open: false },
+  { key: 'other', name: '기타', open: true },
+  { key: 'probes', name: '탐사선', open: false },
+];
+
+// 마일스톤 펼침 — 한 번에 하나만. 펼친 것을 다시 누르면 접고, 다른 탐사선을 누르면 그것만 펼친다
+export const nextOpenProbe = (open, key) => (open === key ? null : key);
