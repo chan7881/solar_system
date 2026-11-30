@@ -51,10 +51,42 @@ export function ellipsoidRadius(re, rp, lat) {
   return 1 / Math.sqrt(c * c + s * s);
 }
 
-// UTC 밀리초 → 율리우스일(TT). TT − UTC = 37 s(윤초, 2017~) + 32.184 s. 시안에서는 상수로 둔다.
-export const TT_MINUS_UTC_S = 69.184;
+// UTC 밀리초 → 율리우스일(TT). TT − UTC는 해마다 다르다(ttMinusUtc).
+// 1972년부터: 32.184 s + TAI−UTC(윤초 표, IERS Bulletin C — 2017-01-01의 37 s가 마지막).
+// 그 전(1800~1971): ΔT = TT − UT1 다항식(Espenak & Meeus, NASA 「Polynomial Expressions for Delta T」) — 그때 시각은 UT로 본다.
+// 1800 전·2050 뒤는 앱 범위 밖이라 끝 값을 이어 쓴다.
+const LEAP_SECONDS = [[1972, 0, 10], [1972, 6, 11], [1973, 0, 12], [1974, 0, 13], [1975, 0, 14], [1976, 0, 15], [1977, 0, 16],
+  [1978, 0, 17], [1979, 0, 18], [1980, 0, 19], [1981, 6, 20], [1982, 6, 21], [1983, 6, 22], [1985, 6, 23], [1988, 0, 24],
+  [1990, 0, 25], [1991, 0, 26], [1992, 6, 27], [1993, 6, 28], [1994, 6, 29], [1996, 0, 30], [1997, 6, 31], [1999, 0, 32],
+  [2006, 0, 33], [2009, 0, 34], [2012, 6, 35], [2015, 6, 36], [2017, 0, 37]].map(([y, m, s]) => [Date.UTC(y, m, 1), s]);
+export const TT_MINUS_UTC_S = 69.184; // 2017년부터의 값 — 지금 시각 둘레의 검사용
+function deltaT(y) { // y: 소수 연도, 1800~1972
+  let t;
+  if (y < 1860) { t = y - 1800; return 13.72 - 0.332447 * t + 0.0068612 * t ** 2 + 0.0041116 * t ** 3 - 0.00037436 * t ** 4 + 0.0000121272 * t ** 5 - 0.0000001699 * t ** 6 + 0.000000000875 * t ** 7; }
+  if (y < 1900) { t = y - 1860; return 7.62 + 0.5737 * t - 0.251754 * t ** 2 + 0.01680668 * t ** 3 - 0.0004473624 * t ** 4 + t ** 5 / 233174; }
+  if (y < 1920) { t = y - 1900; return -2.79 + 1.494119 * t - 0.0598939 * t ** 2 + 0.0061966 * t ** 3 - 0.000197 * t ** 4; }
+  if (y < 1941) { t = y - 1920; return 21.20 + 0.84493 * t - 0.076100 * t ** 2 + 0.0020936 * t ** 3; }
+  if (y < 1961) { t = y - 1950; return 29.07 + 0.407 * t - t ** 2 / 233 + t ** 3 / 2547; }
+  t = y - 1975; return 45.45 + 1.067 * t - t ** 2 / 260 - t ** 3 / 718;
+}
+const MS_1800 = Date.UTC(1800, 0, 1), YEAR_MS = 365.2425 * 864e5;
+export function ttMinusUtc(utcMs) {
+  if (utcMs >= LEAP_SECONDS[0][0]) {
+    let s = LEAP_SECONDS[0][1];
+    for (const [ms, v] of LEAP_SECONDS) { if (utcMs >= ms) s = v; else break; }
+    return 32.184 + s;
+  }
+  return deltaT(1800 + Math.max(0, utcMs - MS_1800) / YEAR_MS);
+}
 export function julianDateTT(utcMs) {
-  return 2440587.5 + (utcMs / 1000 + TT_MINUS_UTC_S) / 86400;
+  return 2440587.5 + (utcMs / 1000 + ttMinusUtc(utcMs)) / 86400;
+}
+// 율리우스일(TT) → UTC 밀리초(julianDateTT의 역) — 세 번 되풀이. 윤초 직후 1초 안은 답이 둘이라 1초 어긋날 수 있다
+export function utcMsOfTT(jdTT) {
+  const raw = (jdTT - 2440587.5) * 864e5;
+  let ms = raw - TT_MINUS_UTC_S * 1000;
+  for (let k = 0; k < 3; k++) ms = raw - ttMinusUtc(ms) * 1000;
+  return ms;
 }
 
 function normDeg(x) {

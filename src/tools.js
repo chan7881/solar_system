@@ -1,5 +1,5 @@
 // 도구(거리 재기·크기 비교)의 계산과 문구 — 화면(DOM·three.js) 없는 순수 함수. 테스트는 tests/tools.test.mjs.
-import { TT_MINUS_UTC_S } from './ephemeris.js';
+import { utcMsOfTT } from './ephemeris.js';
 
 export const LIGHT_KM_S = 299792.458; // 빛의 속력(km/s, 정의값)
 
@@ -60,7 +60,7 @@ export function distanceText(km, AU_KM) {
 
 // 율리우스일(TT) → 그 순간의 날짜(이 기기 시간대) 「2003년 8월 27일」 — 위쪽 날짜 표시와 같은 시간대
 export function fmtDay(jdTT) {
-  const d = new Date(((jdTT - 2440587.5) * 86400 - TT_MINUS_UTC_S) * 1000);
+  const d = new Date(utcMsOfTT(jdTT));
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
 }
 

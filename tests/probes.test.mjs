@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { kepler, interpNode, makeProbe, segRel, probePos, rv2eq, eq2r, smooth } from '../src/probes.js';
 import { PROBES, milestoneMs, yearsText, HUYGENS_LANDING_MS, modelFileAt } from '../src/probe_list.js';
-import { julianDateTT, TT_MINUS_UTC_S } from '../src/ephemeris.js';
-import { secOfJd } from '../src/probes.js';
+import { julianDateTT, ttMinusUtc as appTtMinusUtc, utcMsOfTT } from '../src/ephemeris.js';
+import { secOfJd, flybyView, FLYBY_FILL, FLYBY_MAX_ZOOM_OUT } from '../src/probes.js';
 
 const dir = new URL('../textures/probes/', import.meta.url);
 const centers = JSON.parse(fs.readFileSync(new URL('centers.json', dir), 'utf8'));
@@ -101,12 +101,27 @@ test('마일스톤 77개 · 시각이 궤적 안 · 착륙 시각', () => {
 // 처음 표는 TDB 시각을 UTC로 적어 40~140초 늦었다 — 포보스 근접은 그 사이 3km/s로 멀어져 59km가 188km로 보였다.
 // 기준 천체가 궤적 구간 중심인 것만(소행성·트리톤은 앱에 중심 구간이 없다). 시각은 궤적 최근접과 10초 안(먼 근접은 바닥이 평평해 보간 오차로 최근접 시각이 수십 초 흔들린다 —
 // 그때는 그 시각 거리가 최근접의 1만분의 1 안이면 된다(카시니 토성 궤도 진입은 엔진 분사 중이라 보간이 0.26% 어긋나 최근접이 39초 밀림 — 그 시각 차 4.5km). 옛 해왕성 시각은 0.2% 차), 거리는 1%+1km
-// 실제 TT − UTC(윤초 표, 1977~). 앱의 julianDateTT는 2017년 값 69.184초로 고정이라 1980년에는 18초 다르다 —
-// 이 검사는 마일스톤(실제 UTC)이 궤적(TDB)의 최근접과 맞는지를 보므로 실제 값으로 옮긴다
+// 실제 TT − UTC(윤초 표, 1977~) — 앱의 ttMinusUtc와 따로 적어 대조한다(예전 앱은 69.184초 고정이라 1980년에 18초 밀렸다)
 const LEAPS = [[1977, 0, 16], [1978, 0, 17], [1979, 0, 18], [1980, 0, 19], [1981, 6, 20], [1982, 6, 21], [1983, 6, 22], [1985, 6, 23],
   [1988, 0, 24], [1990, 0, 25], [1991, 0, 26], [1992, 6, 27], [1993, 6, 28], [1994, 6, 29], [1996, 0, 30], [1997, 6, 31], [1999, 0, 32],
   [2006, 0, 33], [2009, 0, 34], [2012, 6, 35], [2015, 6, 36], [2017, 0, 37]];
 const ttMinusUtc = ms => 32.184 + LEAPS.filter(([y, mo]) => ms >= Date.UTC(y, mo, 1)).at(-1)[2];
+test('TT − UTC: 1977년부터 윤초 표와 같고, 그 전은 ΔT 다항식(1972년에 이어짐), 역변환', () => {
+  for (const [y, mo, s] of LEAPS) {
+    const at = Date.UTC(y, mo, 1);
+    assert.equal(appTtMinusUtc(at), 32.184 + s, `${y}-${mo + 1}`);
+    assert.equal(appTtMinusUtc(at - 1000), 32.184 + s - 1, `${y}-${mo + 1} 직전`);
+  }
+  for (let ms = Date.UTC(1977, 0, 1); ms < Date.UTC(2050, 0, 1); ms += 37 * 864e5) assert.equal(appTtMinusUtc(ms), ttMinusUtc(ms));
+  // 다항식 상수항 — 1800 13.72 · 1900 −2.79 · 1950 29.07 s, 1972 직전과 1972-01-01(42.184)이 0.1 s 안
+  const near = (y, v, tol) => { const d = appTtMinusUtc(Date.UTC(y, 0, 1)); assert.ok(Math.abs(d - v) < tol, `${y}: ${d}`); };
+  near(1800, 13.72, 0.01); near(1900, -2.79, 0.1); near(1950, 29.07, 0.01);
+  // 다항식 구간마다 관측 ΔT(NASA 「Historical values of ΔT」 표) — 0.5 s 안
+  for (const [y, v] of [[1820, 12.0], [1840, 5.7], [1860, 7.8], [1880, -5.4], [1910, 10.4], [1920, 21.2], [1930, 24.0], [1940, 24.3], [1955, 31.1], [1960, 33.2], [1970, 40.2]]) near(y, v, 0.5);
+  assert.ok(Math.abs(appTtMinusUtc(Date.UTC(1972, 0, 1) - 1) - 42.184) < 0.1);
+  for (const ms of [Date.UTC(1830, 4, 3, 7), Date.UTC(1980, 10, 12, 5, 40, 22), Date.UTC(2026, 10, 30)])
+    assert.ok(Math.abs(utcMsOfTT(julianDateTT(ms)) - ms) < 1, `${new Date(ms).toISOString()}`);
+});
 test('근접 비행 마일스톤: 적힌 시각이 최근접, 적힌 거리가 그 거리', () => {
   let n = 0;
   for (const p of PROBES) {
@@ -118,7 +133,7 @@ test('근접 비행 마일스톤: 적힌 시각이 최근접, 적힌 거리가 �
       const segs = pr.segs.filter(s => s.c === m[2]);
       if (!segs.length) continue;
       const dist = t => { for (const s of segs) if (t >= s.t0 && t <= s.t1) { const r = segRel(pr, s, t); if (r) return len(r); } return Infinity; };
-      const ms = milestoneMs(m, [0, 4e12]), t0 = secOfJd(julianDateTT(ms)) + ttMinusUtc(ms) - TT_MINUS_UTC_S;
+      const ms = milestoneMs(m, [0, 4e12]), t0 = secOfJd(julianDateTT(ms));
       let min = Infinity, at = 0;
       for (let dt = -600; dt <= 600; dt++) { const d = dist(t0 + dt); if (d < min) { min = d; at = dt; } }
       const said = +km[1].replace(/,/g, ''), tol = 0.01 * min + 1;
@@ -173,4 +188,29 @@ test('궤적 창: 행성을 도는 동안은 앞뒤 한 바퀴씩, 태양을 도
   assert.ok(!c.atEnd && c.to < sec(Date.UTC(2004, 11, 1)) && c.to > sec(Date.UTC(2004, 6, 1)), `${new Date(c.to * 1000 + Date.UTC(2000, 0, 1, 12)).toISOString()}`);
   // 시간 방향: 창 안 점은 오름차순
   assert.ok(w.times.every((x, i) => i === 0 || x > w.times[i - 1]));
+});
+
+test('근접 마일스톤 카메라: 탐사선 방향에 수직·해 쪽, 탐사선이 화면 안, 먼 근접은 기본 보기', () => {
+  const half = 0.3, vd = 100;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  // 포보스처럼 기본 보기 거리보다 안쪽을 지나는 탐사선 — 해는 +x·+y 사이, 탐사선은 +x
+  const v = flybyView([20, 0, 0], [1e8, 1e8, 0], [0, 0, 1], vd, half);
+  assert.ok(Math.abs(dot(v.dir, [1, 0, 0])) < 1e-12, `수직 아님 ${v.dir}`);
+  assert.ok(v.dir[1] > 0.999, `해 쪽(+y)이 아님 ${v.dir}`);
+  assert.equal(v.dist, vd); // 이미 들어오면 기본 거리 그대로
+  // 탐사선이 화면 가운데에서 보이는 각 — 반화각의 75% 안
+  const cam = v.dir.map(x => x * v.dist), toP = [20 - cam[0], -cam[1], -cam[2]];
+  const ang = Math.acos(dot(toP, cam.map(x => -x)) / (Math.hypot(...toP) * v.dist));
+  assert.ok(ang <= half * FLYBY_FILL + 1e-12, `${ang}`);
+  // 조금 더 멀면 물러나서 담는다 — 탐사선이 정확히 75% 자리
+  const w = flybyView([0, 0, 60], [0, 5, 0], [1, 0, 0], vd, half);
+  assert.ok(Math.abs(w.dist - 60 / Math.tan(half * FLYBY_FILL)) < 1e-9 && w.dist > vd);
+  assert.ok(w.dir[1] > 0.999 && Math.abs(w.dir[2]) < 1e-12);
+  // 해가 탐사선과 거의 같은 방향이면 지금 카메라 방향(수직 성분)을 쓴다
+  const z = flybyView([10, 0, 0], [1, 0.01, 0], [0.5, 0, -2], vd, half);
+  assert.ok(z.dir[2] < -0.999 && Math.abs(z.dir[0]) < 1e-12, `${z.dir}`);
+  // 기본 거리의 FLYBY_MAX_ZOOM_OUT배를 넘게 물러나야 하면 null
+  const far = FLYBY_MAX_ZOOM_OUT * vd * Math.tan(half * FLYBY_FILL);
+  assert.ok(flybyView([far * 0.99, 0, 0], [0, 1, 0], [0, 0, 1], vd, half));
+  assert.equal(flybyView([far * 1.01, 0, 0], [0, 1, 0], [0, 0, 1], vd, half), null);
 });

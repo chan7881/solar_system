@@ -1,7 +1,7 @@
 // 거리 재기의 최소·최대 거리(src/extremes.js)와 그 문구
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AU_KM, VALID_FROM, VALID_TO, julianDateTT, heliocentric } from '../src/ephemeris.js';
+import { AU_KM, VALID_FROM, VALID_TO, julianDateTT, heliocentric, utcMsOfTT } from '../src/ephemeris.js';
 import { moonPosition, PLANET_GM, MOONS } from '../src/moons.js';
 import { absPos, distanceExtremes } from '../src/extremes.js';
 import { fmtDay, extremeText } from '../src/tools.js';
@@ -9,7 +9,7 @@ import { fmtDay, extremeText } from '../src/tools.js';
 const J0 = julianDateTT(VALID_FROM), J1 = julianDateTT(VALID_TO);
 const jd = (y, m, d, h = 0) => julianDateTT(Date.UTC(y, m - 1, d, h));
 const dist = (a, b, t) => Math.hypot(...absPos(a, t).map((v, i) => v - absPos(b, t)[i]));
-const utcDay = t => new Date((t - 2440587.5) * 864e5 - 69184).toISOString().slice(0, 10);
+const utcDay = t => new Date(utcMsOfTT(t)).toISOString().slice(0, 10);
 
 // 촘촘히 다 훑은 값(정답)
 function brute(a, b, t0, t1, h) {

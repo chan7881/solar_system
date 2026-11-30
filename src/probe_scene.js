@@ -5,10 +5,10 @@ import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { DRACOLoader } from '../vendor/three/loaders/DRACOLoader.js';
 import { makeProbe, probePos, trailTimes, secOfJd, J2000_JD } from './probes.js';
 import { PROBES, HUYGENS, MODEL_SCALE, modelFileAt } from './probe_list.js';
-import { julianDateTT } from './ephemeris.js';
+import { julianDateTT, utcMsOfTT } from './ephemeris.js';
 
 const secOfMs = ms => secOfJd(julianDateTT(ms));
-const msOfSec = t => (t - secOfMs(0)) * 1000;
+const msOfSec = t => utcMsOfTT(J2000_JD + t / 86400); // TT−UTC가 해마다 달라 secOfMs의 역은 이것으로
 
 const DIR = 'textures/probes/';
 const TRAIL_COLOR = 0x8a8785;       // 혜성 궤도선과 같은 회색(혜성 핵 색을 흰색 쪽으로 35%)

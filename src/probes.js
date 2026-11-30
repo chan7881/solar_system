@@ -223,3 +223,25 @@ export function trailTimes(pr, tNow, budget = 60000, turns = 1) {
   const atStart = lo === 0 && wa <= T0, atEnd = hi === per.length && wb >= T1;
   return { times: out, from: out[0], to: out.at(-1), whole: atStart && atEnd, atStart, atEnd };
 }
+
+// ---------- 근접 마일스톤 카메라 ----------
+// 근접 장면은 천체와 탐사선이 한 화면에 들게 — 천체 중심을 보되, 천체→탐사선 방향(rel)에 수직인 쪽에서 본다
+// (그래야 탐사선이 천체 옆에 서고 카메라 옆을 스쳐 가지 않는다). 수직 방향 중 해 쪽(sun: 천체→해)을 고르고,
+// 해가 rel과 거의 나란하면 지금 카메라 방향(back: 천체→카메라)을 쓴다.
+// 거리는 기본 보기(viewDist)와, 탐사선이 화면 가운데에서 반화각(half)의 75% 안에 드는 거리 중 큰 것.
+// 그 거리가 기본 보기의 5배를 넘으면(천체가 화면의 약 12%보다 작아짐) null — 먼 근접 비행은 기본 보기로 둔다.
+export const FLYBY_FILL = 0.75, FLYBY_MAX_ZOOM_OUT = 5;
+export function flybyView(rel, sun, back, viewDist, half) {
+  const r = Math.hypot(...rel);
+  if (!(r > 0)) return null;
+  const dist = Math.max(viewDist, r / Math.tan(half * FLYBY_FILL));
+  if (dist > viewDist * FLYBY_MAX_ZOOM_OUT) return null;
+  const u = rel.map(v => v / r);
+  const perp = v => { const k = v[0] * u[0] + v[1] * u[1] + v[2] * u[2]; return v.map((x, i) => x - k * u[i]); };
+  let dir = perp(sun);
+  const sl = Math.hypot(...sun);
+  if (Math.hypot(...dir) < 0.2 * sl) dir = perp(back);
+  if (Math.hypot(...dir) < 1e-9) dir = perp(Math.abs(u[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
+  const n = Math.hypot(...dir);
+  return { dir: dir.map(v => v / n), dist };
+}

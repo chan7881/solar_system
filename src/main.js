@@ -9,6 +9,7 @@ import { MOONS, systemOffsets, moonTrailCache } from './moons.js';
 import { RATES, REALTIME, clampRate, rateText, advanceMs, navGroups, systemOf, LAYERS, defaultLayers, bodyShown, GROUP_LAYER, NAV_SECTIONS, nextOpenProbe } from './nav.js';
 import { initProbes } from './probe_scene.js';
 import { PROBES, milestoneMs, yearsText } from './probe_list.js';
+import { flybyView } from './probes.js';
 import { absPos } from './extremes.js';
 import { SHAPED, SHAPE_REACH, parseShape, shapeUV } from './shapes.js';
 import { production, ionLength, comaRadius, ionDirection, dustTail, dustSamples, stateFrom } from './comets.js';
@@ -698,7 +699,7 @@ function setUp(v) {
 }
 function flyTo(key, opts = {}) {
   // 날아가는 중에 누르면 도착한 뒤에 이어서 간다(중간 위치에서 튀지 않게)
-  if (state.fly) { state.fly.next = key === state.fly.to && !opts.view && !opts.target ? null : { key, opts }; return; }
+  if (state.fly) { state.fly.next = key === state.fly.to && !opts.view && !opts.target && !opts.dir && !opts.dist ? null : { key, opts }; return; }
   // 손으로 돌리다 남은 관성을 먼저 털어 낸다 — 남겨 두면 도착한 뒤에 화면이 저절로 돈다
   const damping = controls.enableDamping;
   controls.enableDamping = false;
@@ -1205,7 +1206,15 @@ async function goMilestone(key, m) {
   state.simMs = milestoneMs(m, r);
   state.live = false; state.paused = true; state.atEdge = false;
   placeNow();
-  choose(m[2] === 'probe' ? key : m[2]);
+  if (m[2] === 'probe') return choose(key);
+  // 근접 장면 — 천체와 탐사선이 한 화면에 들게(탐사선이 카메라 옆으로 스쳐 가지 않게). 먼 근접 비행은 기본 보기
+  const b = byKey[m[2]], p = byKey[key].pos, sun = byKey.sun.pos;
+  const back = camera.position.clone().sub(controls.target);
+  const view = w => flybyView(p.map((v, i) => v - b.pos[i]), sun.map((v, i) => v - b.pos[i]), back.toArray(),
+    viewDist(b, w), Math.min(halfV(), halfH(w)));
+  const v = byKey[key].active ? view(finalStageW()) : null; // 그 시각에 자료가 없으면 위치가 옛 값이다 — 기본 보기
+  // 폭이 바뀌어 5배 문턱을 넘어도 방향과 맞는 거리를 지킨다(방향만 근접 장면이고 거리가 기본이면 탐사선이 빠진다)
+  choose(m[2], v ? { dir: new THREE.Vector3(...v.dir), dist: w => view(w)?.dist ?? v.dist } : undefined);
 }
 
 const sidebarEl = document.getElementById('sidebar');
