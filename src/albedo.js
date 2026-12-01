@@ -17,6 +17,10 @@ export const PV = {
   miranda: 0.32, ariel: 0.39, umbriel: 0.21, titania: 0.27, oberon: 0.23, triton: 0.72, charon: 0.42,
   ceres: 0.099, pluto: 0.52, haumea: 0.51, makemake: 0.77, eris: 0.96,
   halley: 0.04, encke: 0.04, churyumov: 0.04, swifttuttle: 0.04, halebopp: 0.04,
+  // 소행성 — 탐사선 근접 관측: 베스타 Li et al. 2013(Icarus 226, Dawn FC 0.36) · 루테티아 Sierks et al. 2011(Science 334) ·
+  //   이다 Helfenstein et al. 1996 · 가스프라 Helfenstein et al. 1994(둘 다 Icarus, Galileo) · 스테인스 Spjuth et al. 2012(Icarus 221) ·
+  //   아로코스 Hofgartner et al. 2021(Icarus 356, 550nm)
+  vesta: 0.36, lutetia: 0.19, ida: 0.21, gaspra: 0.22, steins: 0.39, arrokoth: 0.21,
 };
 export const IAPETUS_BRIGHT_PV = 0.5;
 export const IAPETUS_PV = IAPETUS_BRIGHT_PV * MAP_STATS.iapetus.mean / MAP_STATS.iapetus.bright;

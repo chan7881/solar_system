@@ -26,7 +26,7 @@ test('지도 통계는 main.js의 지도 목록(TEXTURED)과 같은 천체다', 
 
 test('모든 천체(태양 빼고)에 반사율이 있고 0과 1.5 사이다', () => {
   for (const b of all) assert.ok(PV[b.key] > 0 && PV[b.key] < 1.5, b.key);
-  assert.equal(all.length, 8 + 22 + 5 + 5);
+  assert.equal(all.length, 8 + 22 + 5 + 5 + 6); // 행성 · 위성 · 왜행성 · 혜성 · 소행성
 });
 
 test('초점 천체는 혼자 볼 때 DISPLAY_MEAN — 밝은 곳이 1을 넘을 천체만 그보다 낮다', () => {

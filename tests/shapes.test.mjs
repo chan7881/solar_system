@@ -87,3 +87,24 @@ test('67P: 부피 17~20km³, 가장 긴 폭 4.6~5.4km', () => {
   assert.ok(v > 17 && v < 20, `부피 ${v.toFixed(2)}`);
   assert.ok(hi - lo > 4.6 && hi - lo < 5.4, `x 폭 ${(hi - lo).toFixed(2)}`);
 });
+
+// 소행성(tools/make_asteroids.py) — 모양이 있는 것: 부피 같은 구 반지름이 ASTEROIDS radius와, 가장 먼 점이 SHAPE_REACH와 맞는다
+import { ASTEROIDS } from '../src/smallbodies.js';
+import { SHAPED } from '../src/shapes.js';
+for (const a of ASTEROIDS.filter(a => SHAPED.has(a.key))) {
+  test(`${a.key}: 바깥 감기, 부피 같은 구 반지름이 ASTEROIDS radius와 1% 안, SHAPE_REACH가 가장 먼 점보다 크고 0.02km 안`, () => {
+    const s = load(a.key), p = s.positions, v = shapeVolume(s);
+    assert.ok(v > 0, `부피 ${v}`);
+    const r = Math.cbrt(3 * v / 4 / Math.PI);
+    assert.ok(Math.abs(r / a.radius - 1) < 0.01, `${r.toFixed(3)} 대 ${a.radius}`);
+    let far = 0; for (let i = 0; i < p.length; i += 3) far = Math.max(far, Math.hypot(p[i], p[i + 1], p[i + 2]));
+    assert.ok(SHAPE_REACH[a.key] >= far && SHAPE_REACH[a.key] - far < 0.02, `${SHAPE_REACH[a.key]} 대 ${far.toFixed(3)}`);
+  });
+}
+// 아로코스: Porter et al. 2024 표 2 — 긴 축 a(웨요→웨누) 34.546km, b 19.838km, c(자전축) 13.822km.
+//   IAU_ARROKOTH x = a, z = 자전축 → 몸체 좌표 X = a, Y(북극) = c, Z = b
+test('아로코스: 몸체 좌표 폭 X 34.546 · Y(자전축) 13.822 · Z 19.838km와 1% 안', () => {
+  const { positions: p } = load('arrokoth');
+  const w = [0, 1, 2].map(ax => { let lo = Infinity, hi = -Infinity; for (let i = ax; i < p.length; i += 3) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } return hi - lo; });
+  [34.546, 13.822, 19.838].forEach((ref, i) => assert.ok(Math.abs(w[i] / ref - 1) < 0.01, `축 ${i}: ${w[i].toFixed(3)} 대 ${ref}`));
+});

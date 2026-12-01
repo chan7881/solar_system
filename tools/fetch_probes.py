@@ -1,7 +1,7 @@
 """탐사선 궤적을 JPL Horizons에서 받아 textures/probes/<key>.bin·.json 과 textures/probes/centers.json 으로 만든다.
 
 방식(src/probes.js가 같은 규칙으로 읽는다):
-- 「영역」: 태양 → 행성·명왕성·세레스·67P(SOI) → 위성(max(힐 반지름, 반지름×20, 궤도 반지름×0.05)).
+- 「영역」: 태양 → 행성·명왕성·세레스·67P·소행성 6개(SOI·고정 R) → 위성(max(힐 반지름, 반지름×20, 궤도 반지름×0.05)).
   탐사선이 어떤 영역 안(r < R)에 있으면 그 천체 중심 좌표로 저장한다 — 앱의 천체 위치(Standish·맞춘 식)가
   Horizons와 수백~수천 km 다르므로, 근접 비행은 천체 중심으로 저장해야 앱의 천체와 제대로 스친다.
 - 영역 경계(R ~ R/2)에서는 바깥 좌표와 안쪽 좌표를 거리로 섞는다(w = smoothstep((R − r)/(R/2))).
@@ -52,7 +52,13 @@ PLANETS = {  # key: (Horizons, GM, 궤도 장반경 km)
 SMALL = {  # 중심으로 쓸 수 없어 태양 기준 벡터의 차로 잰다: (Horizons 명령, GM, R)
     'ceres': ("1;", 62.6284, 77000.0),
     'churyumov': ("DES=1000012; CAP;", 6.67e-7, 50000.0),  # 67P — 로제타 혜성 근처 비행(약 1,500km 안) 전부
+    # 소행성 카테고리(2026-12-01) — 앱 위치(1년 간격 요소)가 근접 시각에 Horizons와 75~67,000km(이다) 달라서 R은 그 몇 배로 크게.
+    #   GM: 베스타 Konopliv et al. 2014 · 루테티아 Pätzold et al. 2011(1.70e18kg) · 이다 Belton et al. 1995(4.2e16kg) ·
+    #   가스프라·스테인스는 모양 부피 × 2.7g/cm³, 아로코스는 부피 × 0.235g/cm³(Spencer et al. 2020) 추정 — 마디 사이 케플러 잇기에만 쓴다
+    'vesta': ("4;", 17.288, 300000.0), 'lutetia': ("21;", 0.1135, 300000.0), 'ida': ("243;", 0.00280, 300000.0),
+    'gaspra': ("951;", 1.7e-4, 300000.0), 'steins': ("2867;", 1.37e-5, 300000.0), 'arrokoth': ("2486958", 6.5e-5, 300000.0),  # 아로코스는 NH 항법으로 다듬은 해(NH_merged, 2017~2021) — 「486958;」(JPL#3)은 근접 때 2.2만km 어긋나 탐사선이 1.4만km 밖을 지난다
 }
+SPAN = {'arrokoth': (2457754.5, 2459580.5)}  # NH_merged 해를 쓰는 기간(2017~2021, JD) — 그 밖은 Horizons가 거절
 MOONS = {  # Horizons · 모행성 · 반지름 · GM · 궤도 장반경(km)
     'moon': ('301', 'earth', 1737.4, 4902.800, 384400), 'phobos': ('401', 'mars', 11.08, 0.0007087, 9376),
     'deimos': ('402', 'mars', 6.2, 0.0000962, 23463), 'io': ('501', 'jupiter', 1821.49, 5959.915, 421700),
@@ -194,6 +200,10 @@ def crossings(probe, ckey, jd0, jd1, coarse_min, margin):
     """[jd0, jd1] 안의 ckey 영역 방문들 [(t_in, t_out, half_in, half_out)] (JD). half: r < R/2 인 첫·마지막 시각(없으면 None).
     거친 간격 자료 + 에르미트로 후보를 고르고, 경계는 refine_edge로 잰다. 기간 시작·끝에 안에 있으면 그 시각."""
     R = CEN[ckey]['R']
+    if ckey in SPAN:  # 궤도 해가 짧은 기간만 있는 중심
+        jd0, jd1 = max(jd0, SPAN[ckey][0]), min(jd1, SPAN[ckey][1])
+        if jd1 <= jd0:
+            return []
     t, S = rel_states(probe, ckey, rng=(jd0, jd1, coarse_min))
     if t[-1] < jd1 - 1e-6:  # 끝 조각
         t2, S2 = rel_states(probe, ckey, jds=[jd1]); t = np.append(t, t2); S = np.vstack([S, S2])

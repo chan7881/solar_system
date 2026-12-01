@@ -2,14 +2,20 @@
 
 태양 직하점(관측자 500@10, QUANTITIES 14·21)과, 같은 행의 광행시만큼 앞선 시각의 태양 중심 위치(VECTORS, J2000 황도, km).
 Horizons 경도는 동경+, 위도는 측지 위도 — 시험에서 행성 중심 위도로 바꾼다(반지름은 머리글에 적음).
-쓰는 법: python tools/fetch_rot_smallworlds.py
+쓰는 법: python tools/fetch_rot_smallworlds.py            → tests/horizons_smallworlds_*.txt
+        python tools/fetch_rot_smallworlds.py asteroids  → 소행성 카테고리 6개, tests/horizons_asteroids_*.txt
 """
-import re, time, urllib.parse, urllib.request
+import re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / 'tests'
 JDS = [2433450.5, 2451544.5, 2457217.5, 2461365.5, 2468405.5]
 BODIES = {'801': 'triton', '701': 'ariel', '702': 'umbriel', '703': 'titania', '704': 'oberon', '705': 'miranda', 'DES=2000001;': 'ceres'}
+NAME, WHAT = 'smallworlds', '트리톤·천왕성 위성·세레스'
+if sys.argv[1:] == ['asteroids']:
+    BODIES = {'DES=2000004;': 'vesta', 'DES=2000021;': 'lutetia', 'DES=2000243;': 'ida', 'DES=2000951;': 'gaspra',
+              'DES=2002867;': 'steins', 'DES=2486958;': 'arrokoth'}
+    NAME, WHAT = 'asteroids', '소행성 카테고리 6개'
 
 
 def api(**kw):
@@ -41,8 +47,8 @@ for cid, key in BODIES.items():
     for jp, (x, y, z) in zip(jps, vs):
         vec.append(f'{key} {jp:.9f} {x} {y} {z}')
     print(key, 'ok')
-(OUT / 'horizons_smallworlds_rot.txt').write_text(
-    '# JPL Horizons %s 받음: 트리톤·천왕성 위성·세레스, TIME_TYPE=TT, QUANTITIES=14(ObsSub-LON/LAT),21(LT 분) · IAU 모형, 동경+, 측지 위도, 관측자 500@10(태양 직하점)\n' % time.strftime('%Y-%m-%d')
+(OUT / f'horizons_{NAME}_rot.txt').write_text(
+    f'# JPL Horizons {time.strftime("%Y-%m-%d")} 받음: {WHAT}, TIME_TYPE=TT, QUANTITIES=14(ObsSub-LON/LAT),21(LT 분) · IAU 모형, 동경+, 측지 위도, 관측자 500@10(태양 직하점)\n'
     + '# 열: 천체 관측자 날짜 시각 동경(°) 위도(°) 광행시(분)\n' + '\n'.join(radii) + '\n' + '\n'.join(rot) + '\n', encoding='utf-8')
-(OUT / 'horizons_smallworlds_vec.txt').write_text(
+(OUT / f'horizons_{NAME}_vec.txt').write_text(
     '# 같은 행의 광행시만큼 앞선 시각(JD TT)의 대상 위치 — 태양 중심, J2000 황도, km(VECTORS, 기하 위치)\n# 열: 천체 JD x y z\n' + '\n'.join(vec) + '\n', encoding='utf-8')

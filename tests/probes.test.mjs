@@ -136,7 +136,10 @@ test('근접 비행 마일스톤: 적힌 시각이 최근접, 적힌 거리가 �
       const ms = milestoneMs(m, [0, 4e12]), t0 = secOfJd(julianDateTT(ms));
       let min = Infinity, at = 0;
       for (let dt = -600; dt <= 600; dt++) { const d = dist(t0 + dt); if (d < min) { min = d; at = dt; } }
-      const said = +km[1].replace(/,/g, ''), tol = 0.01 * min + 1;
+      // 소행성 넷은 Horizons 궤도 해가 탐사선 항법으로 다듬어지지 않아 거리가 문헌과 몇 % 다르다(탐사선목록.md — 적힌 거리는 그대로 둠).
+      //   그 넷은 시각만 엄격히, 거리는 5% 안. 아로코스는 NH로 다듬은 해(fetch_probes.py SMALL)라 다른 근접 비행과 같이 1%
+      const loose = ['gaspra', 'ida', 'steins', 'lutetia'].includes(m[2]);
+      const said = +km[1].replace(/,/g, ''), tol = (loose ? 0.05 : 0.01) * min + 1;
       assert.ok(Math.abs(at) <= 10 || dist(t0) - min < 1e-4 * min + 0.05, `${p.key} ${m[0]} ${m[1]}: 최근접이 ${at}초 뒤(그 시각 ${dist(t0).toFixed(1)}km, 최근접 ${min.toFixed(1)}km)`);
       assert.ok(Math.abs(said - min) < tol, `${p.key} ${m[1]}: 적힌 ${said}km, 궤적 ${min.toFixed(1)}km`);
       n++;

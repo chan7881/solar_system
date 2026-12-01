@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { DWARFS, COMETS, isSmallBody, smallBodyHelio, smallBodyTrail, trailSpread, parsePoints, pointPositions, oortCloud, OORT, keplerE, groupAnchors } from '../src/smallbodies.js';
+import { DWARFS, COMETS, ASTEROIDS, isSmallBody, smallBodyHelio, smallBodyTrail, trailSpread, parsePoints, pointPositions, oortCloud, OORT, keplerE, groupAnchors } from '../src/smallbodies.js';
 import { heliocentric } from '../src/ephemeris.js';
 
 const here = new URL('.', import.meta.url);
@@ -26,6 +26,28 @@ test('왜행성 5개는 Horizons와 방향 0.01°, 거리 0.001AU 안 (1801~2050
       assert.ok(ang(p, r.h) < 0.01, `${b.key} ${r.jd} ${ang(p, r.h)}`);
       assert.ok(Math.abs(Math.hypot(...p) - Math.hypot(...r.h)) < 1e-3, `${b.key} ${r.jd}`);
     }
+  }
+});
+
+test('소행성 6개는 Horizons와 방향 0.01°, 거리 0.001AU 안 (1801~2050, 8개 날짜)', () => {
+  for (const b of ASTEROIDS) {
+    const rows = ref.filter(r => r.key === b.key);
+    assert.ok(rows.length >= 8, b.key);
+    for (const r of rows) {
+      const p = smallBodyHelio(b.key, r.jd);
+      assert.ok(ang(p, r.h) < 0.01, `${b.key} ${r.jd} ${ang(p, r.h)}`);
+      assert.ok(Math.abs(Math.hypot(...p) - Math.hypot(...r.h)) < 1e-3, `${b.key} ${r.jd}`);
+    }
+  }
+});
+
+test('점 무리에 소행성 카테고리 천체가 겹치지 않는다 — 2026-11-21 베스타·아로코스 자리 0.01AU 안에 점이 없다', () => {
+  const jd = 2461365.5, out = positions(jd);
+  for (const key of ['vesta', 'arrokoth']) {
+    const r = ref.find(x => x.key === key && x.jd === jd);
+    let best = Infinity;
+    for (let k = 0; k < P.count; k++) best = Math.min(best, Math.hypot(...at(out, k).map((v, i) => v - r.h[i])));
+    assert.ok(best > 0.01, `${key} ${best}`);
   }
 });
 
@@ -122,9 +144,9 @@ test('카이퍼대 구조 — 명왕성족(3:2, 39.4AU) 봉우리와 48AU 절벽
   assert.ok(classical > 5 * beyond, `${classical} 대 ${beyond}`); // 42~48AU 고전 카이퍼대 대비 48~54AU가 크게 줄어든다
 });
 
-test('2026-11-21 위치가 Horizons와 맞는다 — 베스타·힐다·헥토르·아로코스(가장 가까운 점이 0.03AU 안, 방향 0.3°)', () => {
+test('2026-11-21 위치가 Horizons와 맞는다 — 팔라스·힐다·헥토르·알비온(가장 가까운 점이 0.03AU 안, 방향 0.3°)', () => {
   const jd = 2461365.5, out = positions(jd);
-  for (const key of ['vesta', 'hilda', 'hektor', 'arrokoth']) {
+  for (const key of ['pallas', 'hilda', 'hektor', 'albion']) {
     const r = ref.find(x => x.key === key && x.jd === jd);
     let best = Infinity, bk = -1;
     for (let k = 0; k < P.count; k++) {

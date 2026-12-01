@@ -1,7 +1,7 @@
 // 사이드바 목록과 시간 빠르기 — 화면(DOM·three.js) 없는 순수 함수. 테스트는 tests/nav.test.mjs.
 
 // ---------- 천체 목록 ----------
-const NAV_KINDS = new Set(['dwarf', 'comet']); // 따로 묶는 종류 — 늘리면 navGroups 반환에도 넣는다
+const NAV_KINDS = new Set(['dwarf', 'comet', 'asteroid']); // 따로 묶는 종류 — 늘리면 navGroups 반환에도 넣는다
 export const PLANET_KEYS = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
 
 // 태양 · 행성(공전 순서, 그 아래 위성) · 기타(행성·위성이 아닌 천체, 그 아래 딸린 위성)로 나눈다.
@@ -18,9 +18,9 @@ export function navGroups(list) {
   const rest = list
     .filter(b => !placed.has(b.key) && !isMoon(b))
     .map(b => (b.parent ? { body: b, moons: [] } : entry(b)));
-  // 왜행성(kind 'dwarf')·혜성(kind 'comet')은 따로 묶고, 남은 것은 기타
+  // 왜행성(kind 'dwarf')·혜성(kind 'comet')·소행성(kind 'asteroid')은 따로 묶고, 남은 것은 기타
   const of = kind => rest.filter(e => e.body.kind === kind);
-  return { sun, planets, dwarfs: of('dwarf'), comets: of('comet'), other: rest.filter(e => !NAV_KINDS.has(e.body.kind)) };
+  return { sun, planets, dwarfs: of('dwarf'), comets: of('comet'), asteroids: of('asteroid'), other: rest.filter(e => !NAV_KINDS.has(e.body.kind)) };
 }
 
 // 펼칠 계 — 초점이 위성이면 모천체, 위성이 있는 천체면 그 천체, 아니면 없음
@@ -61,6 +61,7 @@ export const LAYERS = [
   { key: 'planets', name: '행성', on: true },
   { key: 'dwarfs', name: '왜행성', on: true },
   { key: 'comets', name: '혜성', on: true },
+  { key: 'asteroids', name: '소행성', on: true },
   { key: 'probes', name: '탐사선', on: false }, // 처음엔 끈다 — 목록에서 탐사선을 고르면 켠다
   { key: 'belt', name: '소행성대·트로이군', on: true },
   { key: 'kuiper', name: '카이퍼대', on: true },
@@ -79,7 +80,7 @@ export const LAYERS = [
 export const defaultLayers = () => Object.fromEntries(LAYERS.map(l => [l.key, l.on]));
 
 // 천체가 속한 레이어 — 위성은 모천체를 따른다. 태양은 늘 보인다(null)
-const KIND_LAYER = { dwarf: 'dwarfs', comet: 'comets' };
+const KIND_LAYER = { dwarf: 'dwarfs', comet: 'comets', asteroid: 'asteroids' };
 export function layerOf(list, key) {
   const b = list.find(x => x.key === key);
   if (!b || key === 'sun') return null;
@@ -101,13 +102,14 @@ export function bodyShown(list, key, layers, focus) {
 export const GROUP_LAYER = ['belt', 'belt', 'belt', 'kuiper'];
 
 // ---------- 사이드바 묶음(아코디언) ----------
-// 묶음 순서와 처음 펼침 — 왜행성·혜성·탐사선은 접어 둔다(탐사선은 맨 아래)
+// 묶음 순서와 처음 펼침 — 왜행성·혜성·소행성·탐사선은 접어 둔다(탐사선은 맨 아래)
 export const NAV_SECTIONS = [
   { key: 'views', name: '전체 보기', open: true },
   { key: 'sun', name: '태양', open: true },
   { key: 'planets', name: '행성', open: true },
   { key: 'dwarfs', name: '왜행성', open: false },
   { key: 'comets', name: '혜성', open: false },
+  { key: 'asteroids', name: '소행성', open: false },
   { key: 'other', name: '기타', open: true },
   { key: 'probes', name: '탐사선', open: false },
 ];

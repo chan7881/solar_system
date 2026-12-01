@@ -23,7 +23,7 @@ import { PHASE_GLSL } from './phase.js';
 import { RING_SETS, ringEdgeRadii, buildProfile, dustMipLevels, adamsArcLon, localPhiOfLon, ADAMS_ARC_GLSL, ADAMS_ARC_FD, NEPTUNE_RINGS } from './jovian_rings.js';
 import { orbitOf, orbitMarks, orbitView, orbitFit, ellipsePoint, apsisNames, orbitCenter, orbitPeriodYears, periodText, pairOrbits, orbitsFit } from './orbit.js';
 import { HAUMEA_POLE, HAUMEA_RING } from './dwarfs.js';
-import { DWARFS, COMETS, SMALL_BODIES, isSmallBody, smallBodyHelio, smallBodyTrail, parsePoints, pointPositions, oortCloud, OORT, groupAnchors } from './smallbodies.js';
+import { DWARFS, COMETS, ASTEROIDS, SMALL_BODIES, isSmallBody, smallBodyHelio, smallBodyTrail, parsePoints, pointPositions, oortCloud, OORT, groupAnchors } from './smallbodies.js';
 
 const TRAIL_N = 360;
 const ORBIT_OPACITY = 0.3; // 궤도(한 바퀴 고른 선)의 밝기 — 궤적(꼬리)보다 흐리게
@@ -65,7 +65,7 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.04));
 // 표면 지도(단순 원통 도법, 가운데 = 경도 0°, 동경+) — 출처는 textures/출처.md. 없는 천체는 단색.
 const TEXTURED = new Set(['mercury', 'earth', 'mars', 'jupiter', 'saturn', 'moon', 'pluto', 'charon', 'io', 'europa', 'ganymede', 'callisto',
   'mimas', 'enceladus', 'tethys', 'dione', 'rhea', 'iapetus', 'neptune', 'ceres', 'triton', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon',
-  'hyperion']); // 히페리온은 모양 모형에 입힌다(shapeUV — 가운데에서 본 경도·위도)
+  'hyperion', 'vesta']); // 히페리온·베스타는 모양 모형에 입힌다(shapeUV — 가운데에서 본 경도·위도)
 const texLoader = new THREE.TextureLoader();
 // 지도를 받아 질감으로 돌려준다(Promise). 받은 뒤에 재질에 넣는 것은 부르는 쪽이 한다.
 function loadTexture(url) {
@@ -774,7 +774,7 @@ function focusPosition(now) {
 const labelLayer = document.getElementById('labels');
 // 겹치면 앞쪽이 이긴다 — 행성 다음에 위성·왜행성·혜성(큰 것부터 — 혜성 핵은 맨 뒤)
 const PRIORITY = ['sun', 'jupiter', 'saturn', 'earth', 'uranus', 'neptune', 'venus', 'mars', 'mercury',
-  ...[...MOONS, ...DWARFS, ...COMETS].sort((a, b) => b.radius - a.radius).map(m => m.key)];
+  ...[...MOONS, ...DWARFS, ...COMETS, ...ASTEROIDS].sort((a, b) => b.radius - a.radius).map(m => m.key)];
 // 위성 이름표는 행성에서 화면으로 이만큼(px) 떨어져 보일 때만 — 멀리서 보면 행성 이름표에 겹쳐 묻힌다
 const MOON_SEP_PX = 28;
 for (const b of bodies) {
@@ -1137,6 +1137,7 @@ function chooseView(v) {
   for (const e of g.planets) addEntry(box.planets, e);
   for (const e of g.dwarfs) addEntry(box.dwarfs, e);
   for (const e of g.comets) addEntry(box.comets, e);
+  for (const e of g.asteroids) addEntry(box.asteroids, e);
   for (const e of g.other) addEntry(box.other, e);
   for (const p of PROBES) addProbeEntry(box.probes, p);
 }
@@ -1301,7 +1302,7 @@ legend.innerHTML = [...GROUP_NAMES.map((n, i) => [n, GROUP_COLORS[i]]), ['오르
   const sec = t => lyList.appendChild(el('div', 'sb-sec', t));
   lyList.appendChild(layerItem('ui'));
   sec('천체');
-  for (const k of ['planets', 'dwarfs', 'comets', 'probes']) lyList.appendChild(layerItem(k));
+  for (const k of ['planets', 'dwarfs', 'comets', 'asteroids', 'probes']) lyList.appendChild(layerItem(k));
   sec('소천체 무리');
   for (const k of ['belt', 'kuiper', 'oort']) lyList.appendChild(layerItem(k));
   lyList.append(layerItem('groupColors', true), legend); // 무리 전체(소행성대~오르트 구름)에 걸리는 색 구분
@@ -1390,7 +1391,7 @@ function updateClock() {
 }
 
 // ---------- 도구: 거리 재기 · 크기 비교 ----------
-// 고르는 목록 — 사이드바와 같은 순서(태양 · 행성 · 위성 · 왜행성 · 혜성). 위성은 모천체 이름을 붙인다
+// 고르는 목록 — 사이드바와 같은 순서(태양 · 행성 · 위성 · 왜행성 · 혜성 · 소행성). 위성은 모천체 이름을 붙인다
 function fillPicker(sel, withSun = true) {
   const g = navGroups(bodies);
   const add = (label, list) => {
@@ -1406,9 +1407,10 @@ function fillPicker(sel, withSun = true) {
   };
   if (withSun) add('태양', [g.sun]);
   add('행성', g.planets.map(e => e.body));
-  add('위성', [...g.planets, ...g.dwarfs, ...g.comets, ...g.other].flatMap(e => e.moons));
+  add('위성', [...g.planets, ...g.dwarfs, ...g.comets, ...g.asteroids, ...g.other].flatMap(e => e.moons));
   add('왜행성', g.dwarfs.map(e => e.body));
   add('혜성', g.comets.map(e => e.body));
+  add('소행성', g.asteroids.map(e => e.body));
   add('기타', g.other.map(e => e.body));
 }
 const distEl = document.getElementById('dist');

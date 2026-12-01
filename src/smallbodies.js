@@ -36,7 +36,18 @@ export const COMETS = [
   { key: 'swifttuttle', name: '스위프트-터틀 혜성',  radius: 13 },
   { key: 'halebopp',    name: '헤일-밥 혜성',       radius: 30 },
 ].map(b => ({ ...b, re: b.radius, rp: b.radius, color: 0x4a4643, kind: 'comet' })); // 핵은 숯처럼 어둡다(반사율 약 0.04)
-export const SMALL_BODIES = [...DWARFS, ...COMETS];
+// 소행성 카테고리 — 탐사선이 들른 천체(아로코스는 카이퍼대 천체지만 같은 묶음). radius는 모양 모형의 부피 같은 구 반지름
+//   (tools/make_asteroids.py 실측: 루테티아 49.19 · 스테인스 2.630 · 아로코스 9.948), 베스타 Russell et al. 2012(Science 336, 684) 평균 반지름,
+//   이다 Thomas et al. 1996 · 가스프라 Thomas et al. 1994(모양 모형 문헌값). 표면은 베스타만 지도, 나머지는 회색 한 가지(2026-12-01 사용자 결정)
+export const ASTEROIDS = [
+  { key: 'vesta',    name: '베스타',   radius: 262.7 },
+  { key: 'lutetia',  name: '루테티아', radius: 49.19 },
+  { key: 'ida',      name: '이다',     radius: 15.656 },
+  { key: 'arrokoth', name: '아로코스', radius: 9.948 },
+  { key: 'gaspra',   name: '가스프라', radius: 6.1, abc: [9.1, 5.2, 4.4], reach: 9.1 },
+  { key: 'steins',   name: '스테인스', radius: 2.630 },
+].map(b => ({ ...b, re: b.radius, rp: b.radius, color: 0x8c8a86, kind: 'asteroid' }));
+export const SMALL_BODIES = [...DWARFS, ...COMETS, ...ASTEROIDS];
 export const isSmallBody = key => key in SB;
 
 // 케플러 방정식 — 이심률이 1에 가까운 혜성(헤일-밥 0.995)도 모이게 시작값을 고른다
