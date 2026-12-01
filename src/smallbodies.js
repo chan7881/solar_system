@@ -44,7 +44,7 @@ export const ASTEROIDS = [
   { key: 'lutetia',  name: '루테티아', radius: 49.19 },
   { key: 'ida',      name: '이다',     radius: 15.656 },
   { key: 'arrokoth', name: '아로코스', radius: 9.948 },
-  { key: 'gaspra',   name: '가스프라', radius: 6.1, abc: [9.1, 5.2, 4.4], reach: 9.1 },
+  { key: 'gaspra',   name: '가스프라', radius: 6.104 },
   { key: 'steins',   name: '스테인스', radius: 2.630 },
 ].map(b => ({ ...b, re: b.radius, rp: b.radius, color: 0x8c8a86, kind: 'asteroid' }));
 export const SMALL_BODIES = [...DWARFS, ...COMETS, ...ASTEROIDS];
