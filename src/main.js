@@ -782,7 +782,7 @@ for (const b of bodies) {
   el.type = 'button';
   el.className = 'label';
   el.innerHTML = `<span class="ring"></span><span class="name">${b.name}</span>`;
-  el.addEventListener('click', () => flyTo(b.key));
+  el.addEventListener('click', () => { probeScene.select(null); flyTo(b.key); }); // 천체를 고르면 탐사선 궤적은 감춘다
   labelLayer.appendChild(el);
   b.label = el;
   b.ring = el.querySelector('.ring');
@@ -881,6 +881,11 @@ function choose(key, opts) {
   flyTo(key, opts);
   if (NARROW.matches) setSidebar(false); // 폰에서는 고르면 닫아 화면을 보이게
 }
+// 목록·보기에서 천체를 고름 — 탐사선 궤적은 탐사선을 고른 동안만 보인다(마일스톤은 choose를 써서 그대로 둔다)
+function chooseBody(key, opts) {
+  probeScene.select(null);
+  choose(key, opts);
+}
 function setExpanded(key, open) {
   const s = subs[key];
   if (!s) return;
@@ -889,7 +894,7 @@ function setExpanded(key, open) {
 }
 function addEntry(parentEl, { body, moons }) {
   const row = el('div', 'sb-row');
-  const btn = itemButton(body, () => choose(body.key));
+  const btn = itemButton(body, () => chooseBody(body.key));
   navButtons[body.key] = btn;
   row.appendChild(btn);
   parentEl.appendChild(row);
@@ -902,7 +907,7 @@ function addEntry(parentEl, { body, moons }) {
   box.id = `sub-${body.key}`;
   tog.setAttribute('aria-controls', box.id);
   for (const m of moons) {
-    const mb = itemButton(m, () => choose(m.key));
+    const mb = itemButton(m, () => chooseBody(m.key));
     navButtons[m.key] = mb;
     box.appendChild(mb);
   }
@@ -1106,7 +1111,7 @@ const viewButtons = {};
 function chooseView(v) {
   // 그 무리를 꺼 두었으면 켠다 — 안 켜면 빈 화면으로 날아간다
   if (v.layer && !state.layers[v.layer]) setLayer(v.layer, true);
-  choose('sun', { dist: v.dist, dir: OVERVIEW_DIR, view: v.key });
+  chooseBody('sun', { dist: v.dist, dir: OVERVIEW_DIR, view: v.key });
 }
 
 {

@@ -245,3 +245,8 @@ export function flybyView(rel, sun, back, viewDist, half) {
   const n = Math.hypot(...dir);
   return { dir: dir.map(v => v / n), dist };
 }
+
+// 궤적 투명도 — 탐사선이 화면에서 px 화소 크기일 때. 3px까지 1, 28px부터 0(천체 궤도선과 같은 꼴)
+export function trailFade(px) {
+  return Math.min(1, Math.max(0, 1 - (px - 3) / 25));
+}

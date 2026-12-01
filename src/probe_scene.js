@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { DRACOLoader } from '../vendor/three/loaders/DRACOLoader.js';
-import { makeProbe, probePos, trailTimes, secOfJd, J2000_JD } from './probes.js';
+import { makeProbe, probePos, trailTimes, trailFade, secOfJd, J2000_JD } from './probes.js';
 import { PROBES, HUYGENS, MODEL_SCALE, modelFileAt } from './probe_list.js';
 import { julianDateTT, utcMsOfTT } from './ephemeris.js';
 
@@ -11,8 +11,9 @@ const secOfMs = ms => secOfJd(julianDateTT(ms));
 const msOfSec = t => utcMsOfTT(J2000_JD + t / 86400); // TT−UTC가 해마다 달라 secOfMs의 역은 이것으로
 
 const DIR = 'textures/probes/';
-const TRAIL_COLOR = 0x8a8785;       // 혜성 궤도선과 같은 회색(혜성 핵 색을 흰색 쪽으로 35%)
-const PAST_A = 0.9, FUTURE_A = 0.3; // 지나온 길 · 앞길
+const TRAIL_COLOR = 0x8a8785;       // 이름표·목록 점 색 — 혜성 궤도선과 같은 회색(혜성 핵 색을 흰색 쪽으로 35%)
+const LINE_COLOR = 0xffffff;        // 궤적 선은 흰색(2026-12-01 사용자 결정)
+const PAST_A = 1.0, FUTURE_A = 0.5; // 지나온 길 · 앞길
 const DEFAULT_REACH = 0.01;         // km — 모델을 받기 전 크기(약 10m)
 const MODEL_NEAR_KM = 2e4;          // 이보다 가까우면 모델을 받는다
 // 궤적을 이 중심 기준으로 볼 때만 그린다(없으면 어디서나) — LRO는 달 둘레만
@@ -94,7 +95,7 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
   // ---------- 궤적 선 ----------
   // 궤적 재질 — 탐사선마다 따로(지금 시각 uNow가 줄마다 기준이 달라서)
   function lineMaterial() {
-    const mat = uiAlpha(new THREE.LineBasicMaterial({ color: TRAIL_COLOR, transparent: true, depthWrite: false }));
+    const mat = uiAlpha(new THREE.LineBasicMaterial({ color: LINE_COLOR, transparent: true, depthWrite: false }));
     const uNow = { value: 0 }, prev = mat.onBeforeCompile;
     mat.onBeforeCompile = (sh, r) => {
       sh.uniforms.uNow = uNow;
@@ -207,7 +208,11 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
       const early = t < tr.from + span / 4 && !tr.atStart, late = t > tr.to - span / 4 && !tr.atEnd;
       if (tr.frame !== frameKey || (!tr.whole && (early || late))) buildTrail(o, frameKey, t);
       tr.uNow.value = t - tr.base;
-      tr.line.visible = true;
+      // 탐사선에 다가가면(모델이 화면에서 커지면) 궤적을 서서히 옅게 해 숨긴다
+      const fade = o.mesh.visible ? trailFade((o.reach / o.mesh.position.distanceTo(camera.position)) * pxPerRad) : 1;
+      tr.line.material.opacity = fade;
+      tr.line.visible = fade > 0.01;
+      if (!tr.line.visible) continue;
       const F = byKey[frameKey];
       tr.line.position.copy(F.mesh.position);
     }

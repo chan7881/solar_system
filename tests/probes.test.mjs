@@ -217,3 +217,14 @@ test('근접 마일스톤 카메라: 탐사선 방향에 수직·해 쪽, 탐사
   assert.ok(flybyView([far * 0.99, 0, 0], [0, 1, 0], [0, 0, 1], vd, half));
   assert.equal(flybyView([far * 1.01, 0, 0], [0, 1, 0], [0, 0, 1], vd, half), null);
 });
+
+// 궤적 흐림 — 탐사선이 화면에서 작으면 다 보이고, 다가가 커질수록 옅어져 사라진다(2026-12-01)
+import { trailFade } from '../src/probes.js';
+test('탐사선 궤적: 다가가면 서서히 옅어진다', () => {
+  assert.equal(trailFade(0.5), 1);
+  assert.equal(trailFade(3), 1);
+  assert.equal(trailFade(28), 0);
+  assert.equal(trailFade(200), 0);
+  const a = trailFade(8), b = trailFade(15), c = trailFade(22);
+  assert.ok(a > b && b > c && c > 0 && a < 1, '가까울수록(화면에서 클수록) 작아야 한다');
+});
