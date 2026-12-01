@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { DRACOLoader } from '../vendor/three/loaders/DRACOLoader.js';
-import { makeProbe, probePos, trailTimes, trailFade, secOfJd, J2000_JD } from './probes.js';
+import { makeProbe, probePos, boundCenter, trailFrame, trailTimes, trailFade, secOfJd, J2000_JD } from './probes.js';
 import { PROBES, HUYGENS, MODEL_SCALE, MATERIAL_FIX, modelFileAt } from './probe_list.js';
 import { julianDateTT, utcMsOfTT } from './ephemeris.js';
 
@@ -16,8 +16,9 @@ const LINE_COLOR = 0xffffff;        // 궤적 선은 흰색(2026-12-01 사용자
 const PAST_A = 1.0, FUTURE_A = 0.5; // 지나온 길 · 앞길
 const DEFAULT_REACH = 0.01;         // km — 모델을 받기 전 크기(약 10m)
 const MODEL_NEAR_KM = 2e4;          // 이보다 가까우면 모델을 받는다
-// 궤적은 늘 태양 중심 좌표로 그린다(2026-12-01 사용자 결정 — 예전에는 보는 천체 기준이라 줌 아웃하면 어긋났다).
-// 꼭짓점은 기준점(만들 때 탐사선 위치)에서 잰 값 — float32라 태양에서 재면 토성 거리에서 약 100km씩 흔들린다.
+// 궤적 좌표계(2026-12-01 사용자 결정): 기본은 태양 중심. 탐사선이 붙잡혀 도는 천체(또는 그 계)를 카메라가 보고 있으면
+// 그 천체 중심(probes.js trailFrame) — 태양 중심만 쓰면 궤도 진입 뒤 궤적이 행성을 따라 늘어진다. 탐사선마다 따로 정한다.
+// 꼭짓점은 기준점(만들 때 기준 천체에서 본 탐사선 위치)에서 잰 값 — float32라 태양에서 재면 토성 거리에서 약 100km씩 흔들린다.
 // 탐사선이 기준점에서 카메라 거리의 이 배수보다 멀어지면 다시 만든다(오차 ≈ 거리×6e-8이 화면 0.5px 안)
 const TRAIL_REBASE = 1000;
 
@@ -109,7 +110,7 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
     mat.customProgramCacheKey = () => 'probe-trail';
     return { mat, uNow };
   }
-  const trails = {}; // key → { line, origin(기준점, 장면 좌표), base(기준 시각), from, to, whole }
+  const trails = {}; // key → { line, frame(기준 천체), origin(기준점, 기준 천체에서 본 장면 좌표), base(기준 시각), from, to, whole }
   function trailLine(key) {
     let t = trails[key];
     if (!t) {
@@ -119,22 +120,27 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
       line.renderOrder = 2;
       line.visible = false;
       scene.add(line);
-      t = trails[key] = { line, uNow, origin: null, from: 0, to: 0, whole: false, base: 0 };
+      t = trails[key] = { line, uNow, frame: null, origin: null, from: 0, to: 0, whole: false, base: 0 };
     }
     return t;
   }
-  function buildTrail(o, tNow) {
+  // 기준 천체에서 본 탐사선 위치(장면 좌표)
+  const relAt = (o, frame, t) => {
+    const p = absAt(o, t);
+    if (!p) return null;
+    const f = centerAbs(frame, t);
+    return toScene([p.abs[0] - f[0], p.abs[1] - f[1], p.abs[2] - f[2]]);
+  };
+  function buildTrail(o, frame, tNow) {
     const tr = trailLine(o.key);
     const { times, from, to, whole, atStart, atEnd } = trailTimes(o.data, tNow);
     const base = tNow;
     const pos = new Float32Array(times.length * 3), at = new Float32Array(times.length);
     let n = 0, origin = null;
-    const o0 = absAt(o, Math.min(Math.max(tNow, from), to));
-    if (o0) origin = toScene(o0.abs);
+    origin = relAt(o, frame, Math.min(Math.max(tNow, from), to));
     for (const t of times) {
-      const p = absAt(o, t);
-      if (!p) continue;
-      const s = toScene(p.abs);
+      const s = relAt(o, frame, t);
+      if (!s) continue;
       origin ||= s;
       pos.set([s[0] - origin[0], s[1] - origin[1], s[2] - origin[2]], n * 3); at[n] = t - base; n++;
     }
@@ -144,7 +150,7 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
     g.setAttribute('aT', new THREE.BufferAttribute(at.subarray(0, n), 1));
     tr.line.geometry.dispose();
     tr.line.geometry = g;
-    Object.assign(tr, { origin: origin || [0, 0, 0], from, to, whole, atStart, atEnd, base });
+    Object.assign(tr, { frame, origin: origin || [0, 0, 0], from, to, whole, atStart, atEnd, base });
   }
 
   // ---------- 매 그림 틀 ----------
@@ -221,13 +227,17 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
       const span = tr.to - tr.from;
       // 창(긴 궤도선은 지금 시각 둘레만)이 자료 처음·끝에 붙어 있으면 그쪽으로는 다시 만들지 않는다 — 안 그러면 매 틀마다 다시 만든다
       const early = t < tr.from + span / 4 && !tr.atStart, late = t > tr.to - span / 4 && !tr.atEnd;
-      // 기준점에서 멀어졌는데 카메라가 탐사선 가까이 있으면 다시 만든다(float32 흔들림)
-      const far = tr.origin && o.active &&
-        Math.hypot(o.pos[0] - tr.origin[0], o.pos[1] - tr.origin[1], o.pos[2] - tr.origin[2]) > TRAIL_REBASE * camD;
-      if (!tr.origin || far || (!tr.whole && (early || late))) buildTrail(o, t);
+      // 기준점 자리(장면) = 기준 천체 + 기준점 — 탐사선에서 멀어졌는데 카메라가 탐사선 가까이 있으면 다시 만든다(float32 흔들림)
+      const parentOf = c => o.data.centers[c]?.parent ?? byKey[c]?.parent;
+      const fq = probes[focus], fb = fq ? (fq.data ? boundCenter(fq.data, t) : null) : focus;
+      let frameKey = trailFrame(boundCenter(o.data, t), fb, parentOf);
+      if (!byKey[frameKey]) frameKey = 'sun';
+      const F = byKey[frameKey].mesh.position;
+      const at = () => tmp.set(F.x + tr.origin[0], F.y + tr.origin[1], F.z + tr.origin[2]);
+      const far = tr.origin && o.active && o.mesh.position.distanceTo(at()) > TRAIL_REBASE * camD;
+      if (!tr.origin || tr.frame !== frameKey || far || (!tr.whole && (early || late))) buildTrail(o, frameKey, t);
       tr.uNow.value = t - tr.base;
-      const g = tr.origin;
-      tr.line.position.set(g[0] - fp[0], g[1] - fp[1], g[2] - fp[2]); // 탐사선 모델(o.pos − fp)과 같은 셈 — 태양이 원점
+      tr.line.position.copy(at()); // 태양 기준이면 태양(−fp) + 기준점 — 탐사선 모델(o.pos − fp)과 같은 셈
     }
   }
 
@@ -266,6 +276,7 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
     probes, load, loadAll, rangeMs, place, update, updateLabels,
     get selected() { return selected; },
     select(key) { selected = key; },
+    frameOf: key => trails[key]?.frame ?? null,
     setTrail(key, on) { if (on) trailOn.add(key); else trailOn.delete(key); },
     trailOn: key => trailOn.has(key),
     activeIn: (range, ms) => ms >= range[0] && (range[2] || ms <= range[1]),

@@ -2225,7 +2225,7 @@ function step(now = performance.now()) {
       b.orbitLine.position.copy(b.mesh.position);
     }
   }
-  // 탐사선 — 궤적은 늘 태양 중심 좌표
+  // 탐사선 — 궤적 기준 천체는 probeScene이 탐사선마다 정한다(태양 중심 또는 붙잡혀 도는 천체)
   probeScene.update(jd, fp, { focus: state.focus, pxPerRad: ppr, layerOn: state.layers.probes });
   if (!state.fly) controls.update();
   else camera.lookAt(controls.target);

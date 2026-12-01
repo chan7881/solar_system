@@ -154,6 +154,46 @@ export function probePos(pr, t, centerAbs) {
   return abs && { abs, center: best.c };
 }
 
+// 시각 t에 탐사선이 붙잡혀 도는(중심에 대한 에너지 < 0) 가장 안쪽 천체 — 항해·근접 비행 중이면 null.
+// 안쪽 영역부터 바깥으로(엔셀라두스 → 토성) 본다. 위성 영역 안에서는 행성 구간이 없으므로(영역은 겹치지 않는다)
+// 시각이 가장 가까운 그 행성 구간 끝 마디의 에너지로 판정한다 — 카시니가 엔셀라두스를 스쳐 가면 토성, 보이저 1호 타이탄 근접은 null
+export function boundCenter(pr, t) {
+  if (!probeActive(pr, t)) return null;
+  const tt = pr.hold && t > pr.t1 ? pr.t1 : t, d = pr.data;
+  let best = null;
+  for (const s of pr.segs) if (tt >= s.t0 && tt <= s.t1 && (!best || s.depth > best.depth)) best = s;
+  for (let c = best?.c; c && c !== 'sun'; c = pr.centers[c].parent) {
+    let s = null, node = 0, gap = Infinity;
+    for (const q of pr.segs) {
+      if (q.c !== c) continue;
+      const g = tt < q.t0 ? q.t0 - tt : tt > q.t1 ? tt - q.t1 : 0;
+      if (g < gap) { gap = g; s = q; }
+    }
+    if (!s) continue;
+    if (tt <= s.t0) node = s.i;
+    else if (tt >= s.t1) node = s.i + s.n - 1;
+    else {
+      let lo = s.i, hi = s.i + s.n - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (d[m * 7] <= tt) lo = m; else hi = m; }
+      node = lo;
+    }
+    const o = node * 7, r = Math.hypot(d[o + 1], d[o + 2], d[o + 3]), v = Math.hypot(d[o + 4], d[o + 5], d[o + 6]);
+    if (v * v / 2 - s.gm / r < 0) return c;
+  }
+  return null;
+}
+// 궤적 기준 천체(2026-12-01 사용자 결정). bound: 탐사선이 붙잡혀 도는 천체(boundCenter), focus: 카메라가 보는 천체
+// (탐사선을 보면 그 탐사선의 bound를 넘긴다), parentOf(k): 위성 → 행성.
+// 보는 천체가 bound이거나 bound의 위성이면 bound(카시니: 토성·엔셀라두스를 봐도 토성), bound가 보는 천체의 위성이면 보는 천체
+// (LRO: 지구를 보면 지구), 그 밖(항해·근접 비행·상관없는 천체)은 태양
+export function trailFrame(bound, focus, parentOf) {
+  if (!bound || !focus) return 'sun';
+  const up = k => { const a = []; for (let x = k; x && a.length < 5; x = parentOf(x)) a.push(x); return a; };
+  if (up(focus).includes(bound)) return bound;
+  if (up(bound).includes(focus)) return focus;
+  return 'sun';
+}
+
 // ---------- 궤적 선 ----------
 // 선을 그릴 시각들 — 마디 구간마다 중심 둘레로 도는 각(약 |v|Δt/r)을 4°씩 나눈다(1~2000점).
 // 행성·위성에 붙잡혀 도는 구간(타원)은 tNow 앞뒤로 각각 turns바퀴(도는 각 2π·turns)만 — 카시니 토성 궤도 294바퀴를

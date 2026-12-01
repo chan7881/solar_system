@@ -247,3 +247,27 @@ test('탐사선 모델: 검정·회색·은색 재질은 무채색', () => {
   assert.ok(n >= 10, `검사한 재질 ${n}개`);
   assert.deepEqual(MATERIAL_FIX['bus:black'], [0.184, 0.184, 0.184]);
 });
+
+// 궤적 기준 천체(2026-12-01 사용자 결정) — 붙잡혀 도는 천체와 보는 천체의 관계로 정한다
+import { boundCenter, trailFrame } from '../src/probes.js';
+test('붙잡혀 도는 천체: 카시니 엔셀라두스 근접은 토성 · 보이저 항해는 없음 · LRO는 달 · 카시니 순항은 없음', () => {
+  const sec = ms => secOfJd(julianDateTT(ms));
+  assert.equal(boundCenter(load('cassini'), sec(Date.UTC(2005, 6, 14, 19, 55, 21))), 'saturn');
+  assert.equal(boundCenter(load('cassini'), sec(Date.UTC(2000, 11, 30, 10, 4, 22))), null); // 목성 근접 비행(쌍곡선)
+  assert.equal(boundCenter(load('voyager1'), sec(Date.UTC(1990, 0, 1))), null);
+  assert.equal(boundCenter(load('voyager1'), sec(Date.UTC(1980, 10, 12, 5, 41))), null); // 타이탄 근접 — 토성에도 쌍곡선
+  assert.equal(boundCenter(load('galileo'), sec(Date.UTC(1996, 5, 27, 6, 29))), 'jupiter'); // 가니메데 근접
+  assert.equal(boundCenter(load('lro'), sec(Date.UTC(2015, 0, 1))), 'moon');
+});
+test('궤적 기준: 보는 천체가 붙잡힌 천체·그 위성이면 붙잡힌 천체, 그 행성이면 행성, 아니면 태양', () => {
+  const parent = { enceladus: 'saturn', titan: 'saturn', moon: 'earth' };
+  const pOf = k => parent[k];
+  assert.equal(trailFrame('saturn', 'saturn', pOf), 'saturn');
+  assert.equal(trailFrame('saturn', 'enceladus', pOf), 'saturn');
+  assert.equal(trailFrame('moon', 'earth', pOf), 'earth');
+  assert.equal(trailFrame('moon', 'moon', pOf), 'moon');
+  assert.equal(trailFrame('saturn', 'earth', pOf), 'sun');
+  assert.equal(trailFrame('saturn', 'sun', pOf), 'sun');
+  assert.equal(trailFrame(null, 'jupiter', pOf), 'sun');
+  assert.equal(trailFrame('moon', 'saturn', pOf), 'sun');
+});
