@@ -47,10 +47,7 @@ body.ly-open #layers { transform: none; visibility: visible; }
 .ly-item { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border: 0; border-radius: 10px;
   background: none; text-align: left; font-size: 15px; cursor: pointer; }
 .ly-item:hover { background: var(--hover); }
-.ly-box { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border: 2px solid var(--dim); border-radius: 5px; }
-.ly-box svg { width: 16px; height: 16px; visibility: hidden; }
-.ly-item[aria-checked="true"] .ly-box { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-.ly-item[aria-checked="true"] .ly-box svg { visibility: visible; }
+.ly-sw { margin-left: auto; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 10px 8px; font-size: 12px; color: var(--dim); }
 .legend[hidden] { display: none; }
 .legend span { display: flex; align-items: center; gap: 5px; }
@@ -271,6 +268,9 @@ button.sb-sec svg { width: 18px; height: 18px; transition: transform .2s; }
 button.sb-sec[aria-expanded="true"] svg { transform: rotate(180deg); }
 .sb-group[hidden], .ms-list[hidden] { display: none; }
 .sb-item .yrs { font-size: 12px; color: var(--dim); font-weight: 400; }
+.sb-trail { flex: none; min-width: 52px; min-height: 44px; display: flex; align-items: center; justify-content: center;
+  padding: 0 6px; border: 0; border-radius: 10px; background: none; cursor: pointer; }
+.sb-trail:hover { background: var(--hover); }
 .sb-item.off { color: var(--dim); }
 .sb-item.off .sw { opacity: .4; }
 .sb-item[aria-current="true"] .yrs { color: inherit; }

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { kepler, interpNode, makeProbe, segRel, probePos, rv2eq, eq2r, smooth } from '../src/probes.js';
-import { PROBES, milestoneMs, yearsText, HUYGENS_LANDING_MS, modelFileAt } from '../src/probe_list.js';
+import { PROBES, milestoneMs, yearsText, HUYGENS_LANDING_MS, modelFileAt, MATERIAL_FIX } from '../src/probe_list.js';
 import { julianDateTT, ttMinusUtc as appTtMinusUtc, utcMsOfTT } from '../src/ephemeris.js';
 import { secOfJd, flybyView, FLYBY_FILL, FLYBY_MAX_ZOOM_OUT } from '../src/probes.js';
 
@@ -227,4 +227,23 @@ test('탐사선 궤적: 다가가면 서서히 옅어진다', () => {
   assert.equal(trailFade(200), 0);
   const a = trailFade(8), b = trailFade(15), c = trailFade(22);
   assert.ok(a > b && b > c && c > 0 && a < 1, '가까울수록(화면에서 클수록) 작아야 한다');
+});
+
+// 모델 재질 — 이름에 black·dark·grey·silver가 든 재질은 (고친 뒤) 무채색이어야 한다(갈릴레오 bus:black이 파랗던 것)
+test('탐사선 모델: 검정·회색·은색 재질은 무채색', () => {
+  const dir = new URL('../textures/probes/models/', import.meta.url);
+  let n = 0;
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.glb'))) {
+    const b = fs.readFileSync(new URL(f, dir));
+    const j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+    for (const m of j.materials ?? []) {
+      const c = MATERIAL_FIX[m.name] ?? m.pbrMetallicRoughness?.baseColorFactor;
+      if (!c || !/black|dark|grey|gray|silver/i.test(m.name ?? '')) continue;
+      n++;
+      const chroma = Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]);
+      assert.ok(chroma < 0.06, `${f} ${m.name} 색 ${c.slice(0, 3).map(v => v.toFixed(3))}`);
+    }
+  }
+  assert.ok(n >= 10, `검사한 재질 ${n}개`);
+  assert.deepEqual(MATERIAL_FIX['bus:black'], [0.184, 0.184, 0.184]);
 });

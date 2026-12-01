@@ -782,7 +782,7 @@ for (const b of bodies) {
   el.type = 'button';
   el.className = 'label';
   el.innerHTML = `<span class="ring"></span><span class="name">${b.name}</span>`;
-  el.addEventListener('click', () => { probeScene.select(null); flyTo(b.key); }); // 천체를 고르면 탐사선 궤적은 감춘다
+  el.addEventListener('click', () => { probeScene.select(null); flyTo(b.key); }); // 궤적은 사이드바 스위치대로 둔다
   labelLayer.appendChild(el);
   b.label = el;
   b.ring = el.querySelector('.ring');
@@ -791,7 +791,7 @@ for (const b of bodies) {
 
 // 탐사선(byKey에 천체처럼 들어간다 — bodies에는 없음)
 const probeScene = initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene: eclipticToScene, absPos, bodyAxes,
-  onPick: key => { probeScene.select(key); setProbeOpen(key); flyTo(key); } });
+  onPick: key => { selectProbe(key); setProbeOpen(key); flyTo(key); } });
 // 도구(궤도 보기·거리 재기)는 천체만 다룬다 — 탐사선을 보고 있으면 그 탐사선이 있는 영역의 천체로
 const bodyFocus = () => (byKey[state.focus].isProbe ? byKey[state.focus].center ?? 'earth' : state.focus);
 
@@ -881,7 +881,7 @@ function choose(key, opts) {
   flyTo(key, opts);
   if (NARROW.matches) setSidebar(false); // 폰에서는 고르면 닫아 화면을 보이게
 }
-// 목록·보기에서 천체를 고름 — 탐사선 궤적은 탐사선을 고른 동안만 보인다(마일스톤은 choose를 써서 그대로 둔다)
+// 목록·보기에서 천체를 고름 — 탐사선 궤적은 사이드바 스위치대로 남는다
 function chooseBody(key, opts) {
   probeScene.select(null);
   choose(key, opts);
@@ -1154,7 +1154,17 @@ function setProbeOpen(key) {
   openProbe = key;
   for (const [k, r] of Object.entries(probeRows)) { r.box.hidden = k !== key; r.btn.setAttribute('aria-expanded', String(k === key)); }
 }
+// 궤적 스위치 — 탐사선마다(처음 끔). 탐사선을 고르면(목록·이름표·마일스톤) 켠다
+function setProbeTrail(key, on) {
+  probeScene.setTrail(key, on);
+  probeRows[key]?.sw.setAttribute('aria-checked', String(on));
+}
+function selectProbe(key) {
+  probeScene.select(key);
+  setProbeTrail(key, true);
+}
 function addProbeEntry(parentEl, p) {
+  const line = el('div', 'sb-row');
   const btn = itemButton({ name: p.name, color: 0x8a8785 }, () => pickProbe(p.key, true));
   btn.classList.add('probe-item');
   const yr = el('span', 'yrs');
@@ -1165,7 +1175,20 @@ function addProbeEntry(parentEl, p) {
   btn.setAttribute('aria-controls', mbox.id);
   btn.setAttribute('aria-expanded', 'false');
   navButtons[p.key] = btn;
-  const row = { btn, box: mbox, range: null };
+  const sw = el('button', 'sb-trail');
+  sw.type = 'button';
+  sw.setAttribute('role', 'switch');
+  sw.setAttribute('aria-checked', 'false');
+  sw.setAttribute('aria-label', `${p.name} 궤적`);
+  sw.title = '궤적 보이기';
+  sw.innerHTML = '<span class="sw-track"><span class="sw-knob"></span></span>';
+  sw.addEventListener('click', () => {
+    const on = !probeScene.trailOn(p.key);
+    setProbeTrail(p.key, on);
+    if (on && !state.layers.probes) setLayer('probes', true);
+  });
+  line.append(btn, sw);
+  const row = { btn, sw, box: mbox, range: null };
   probeRows[p.key] = row;
   probeScene.rangeMs(p.key).then(r => {
     row.range = r;
@@ -1180,7 +1203,7 @@ function addProbeEntry(parentEl, p) {
     }
     markProbeRows();
   }, e => console.warn('탐사선 기간을 못 받음', p.key, e));
-  parentEl.append(btn, mbox);
+  parentEl.append(line, mbox);
 }
 // 기간 밖 탐사선은 회색 — 시각이 바뀌면 다시 본다(updateClock)
 function markProbeRows() {
@@ -1188,7 +1211,7 @@ function markProbeRows() {
 }
 async function pickProbe(key, toggle) {
   setProbeOpen(toggle ? nextOpenProbe(openProbe, key) : key);
-  probeScene.select(key);
+  selectProbe(key);
   if (!state.layers.probes) setLayer('probes', true);
   const r = probeRows[key].range;
   if (!r || !probeScene.activeIn(r, state.simMs)) return;
@@ -1205,7 +1228,7 @@ function placeNow() {
 // 마일스톤: 시각을 그때로 옮기고(멈춤) 그 장면의 천체(또는 탐사선)로 날아간다
 async function goMilestone(key, m) {
   const r = probeRows[key].range;
-  probeScene.select(key);
+  selectProbe(key);
   if (!state.layers.probes) setLayer('probes', true);
   await probeScene.load(key);
   if (key === 'cassini') await probeScene.load('huygens');
@@ -1288,14 +1311,13 @@ function updateAtmoButton() {
 // ---------- 레이어 창(오른쪽) ----------
 const lyList = document.getElementById('ly-list');
 const layerButtons = {};
-const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const LAYER_NAME = Object.fromEntries(LAYERS.map(l => [l.key, l.name]));
-function layerItem(key, sw = false) {
+// 모든 레이어는 토글 스위치(2026-12-01 사용자 결정 — 예전 체크 상자) · 이름 왼쪽, 스위치 오른쪽
+function layerItem(key) {
   const b = el('button', 'ly-item');
   b.type = 'button';
-  b.setAttribute('role', sw ? 'switch' : 'checkbox');
-  b.innerHTML = sw ? `<span>${LAYER_NAME[key]}</span><span class="sw-track" aria-hidden="true"><span class="sw-knob"></span></span><span class="sw-state"></span>`
-    : `<span class="ly-box">${CHECK}</span><span>${LAYER_NAME[key]}</span>`;
+  b.setAttribute('role', 'switch');
+  b.innerHTML = `<span>${LAYER_NAME[key]}</span><span class="sw-track ly-sw" aria-hidden="true"><span class="sw-knob"></span></span>`;
   b.addEventListener('click', () => setLayer(key, !state.layers[key]));
   layerButtons[key] = b;
   return b;
@@ -1310,18 +1332,14 @@ legend.innerHTML = [...GROUP_NAMES.map((n, i) => [n, GROUP_COLORS[i]]), ['오르
   for (const k of ['planets', 'dwarfs', 'comets', 'asteroids', 'probes']) lyList.appendChild(layerItem(k));
   sec('소천체 무리');
   for (const k of ['belt', 'kuiper', 'oort']) lyList.appendChild(layerItem(k));
-  lyList.append(layerItem('groupColors', true), legend); // 무리 전체(소행성대~오르트 구름)에 걸리는 색 구분
+  lyList.append(layerItem('groupColors'), legend); // 무리 전체(소행성대~오르트 구름)에 걸리는 색 구분
   sec('표시');
   for (const k of ['trails', 'orbits', 'labels', 'icons', 'constellations', 'nightLights', 'shadows', 'ringEdges', 'sunFlare']) lyList.appendChild(layerItem(k));
 }
 function setLayers(patch) {
   Object.assign(state.layers, patch);
   const L = state.layers;
-  for (const [k, b] of Object.entries(layerButtons)) {
-    b.setAttribute('aria-checked', String(L[k]));
-    const st = b.querySelector('.sw-state');
-    if (st) st.textContent = L[k] ? '켬' : '끔';
-  }
+  for (const [k, b] of Object.entries(layerButtons)) b.setAttribute('aria-checked', String(L[k]));
   legend.hidden = !L.groupColors;
   document.body.classList.toggle('ui-off', !L.ui);
   ringU.uShadowOn.value = L.shadows ? 1 : 0;
@@ -2161,7 +2179,6 @@ function updateExposure(fp) {
       : lightScale(dRef, Math.hypot(b.pos[0] - sp[0], b.pos[1] - sp[1], b.pos[2] - sp[2]), albedoRatio(b.albedo.ref, refF)));
   }
 }
-let frameFocus = null;
 const probeLabels = placed => probeScene.updateLabels(placed, { stageW, stageH, viewH, focus: state.focus, labels: state.layers.labels, icons: state.layers.icons, pxPerRad: pxPerRad() });
 let lastT = performance.now();
 function step(now = performance.now()) {
@@ -2208,13 +2225,8 @@ function step(now = performance.now()) {
       b.orbitLine.position.copy(b.mesh.position);
     }
   }
-  // 탐사선 — 궤적 기준은 보는 천체(탐사선을 보면 그때 탐사선이 있던 영역의 천체)
-  if (state.focus !== frameFocus) {
-    const f = byKey[state.focus];
-    if (!f.isProbe) { probeScene.setFrame(state.focus); frameFocus = state.focus; }
-    else if (f.active && f.center) { probeScene.setFrame(f.center); frameFocus = state.focus; }
-  }
-  probeScene.update(jd, fp, { focus: state.focus, pxPerRad: ppr });
+  // 탐사선 — 궤적은 늘 태양 중심 좌표
+  probeScene.update(jd, fp, { focus: state.focus, pxPerRad: ppr, layerOn: state.layers.probes });
   if (!state.fly) controls.update();
   else camera.lookAt(controls.target);
   camera.updateMatrixWorld();

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { DRACOLoader } from '../vendor/three/loaders/DRACOLoader.js';
 import { makeProbe, probePos, trailTimes, trailFade, secOfJd, J2000_JD } from './probes.js';
-import { PROBES, HUYGENS, MODEL_SCALE, modelFileAt } from './probe_list.js';
+import { PROBES, HUYGENS, MODEL_SCALE, MATERIAL_FIX, modelFileAt } from './probe_list.js';
 import { julianDateTT, utcMsOfTT } from './ephemeris.js';
 
 const secOfMs = ms => secOfJd(julianDateTT(ms));
@@ -16,8 +16,10 @@ const LINE_COLOR = 0xffffff;        // 궤적 선은 흰색(2026-12-01 사용자
 const PAST_A = 1.0, FUTURE_A = 0.5; // 지나온 길 · 앞길
 const DEFAULT_REACH = 0.01;         // km — 모델을 받기 전 크기(약 10m)
 const MODEL_NEAR_KM = 2e4;          // 이보다 가까우면 모델을 받는다
-// 궤적을 이 중심 기준으로 볼 때만 그린다(없으면 어디서나) — LRO는 달 둘레만
-const TRAIL_FRAMES = { lro: ['moon'] };
+// 궤적은 늘 태양 중심 좌표로 그린다(2026-12-01 사용자 결정 — 예전에는 보는 천체 기준이라 줌 아웃하면 어긋났다).
+// 꼭짓점은 기준점(만들 때 탐사선 위치)에서 잰 값 — float32라 태양에서 재면 토성 거리에서 약 100km씩 흔들린다.
+// 탐사선이 기준점에서 카메라 거리의 이 배수보다 멀어지면 다시 만든다(오차 ≈ 거리×6e-8이 화면 0.5px 안)
+const TRAIL_REBASE = 1000;
 
 export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene, absPos, bodyAxes, onPick }) {
   const draco = new DRACOLoader().setDecoderPath('vendor/three/draco/');
@@ -107,7 +109,7 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
     mat.customProgramCacheKey = () => 'probe-trail';
     return { mat, uNow };
   }
-  const trails = {}; // key → { line, frame, base, from, to, whole }
+  const trails = {}; // key → { line, origin(기준점, 장면 좌표), base(기준 시각), from, to, whole }
   function trailLine(key) {
     let t = trails[key];
     if (!t) {
@@ -117,22 +119,24 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
       line.renderOrder = 2;
       line.visible = false;
       scene.add(line);
-      t = trails[key] = { line, uNow, frame: null, from: 0, to: 0, whole: false, base: 0 };
+      t = trails[key] = { line, uNow, origin: null, from: 0, to: 0, whole: false, base: 0 };
     }
     return t;
   }
-  function buildTrail(o, frame, tNow) {
+  function buildTrail(o, tNow) {
     const tr = trailLine(o.key);
     const { times, from, to, whole, atStart, atEnd } = trailTimes(o.data, tNow);
     const base = tNow;
     const pos = new Float32Array(times.length * 3), at = new Float32Array(times.length);
-    let n = 0;
+    let n = 0, origin = null;
+    const o0 = absAt(o, Math.min(Math.max(tNow, from), to));
+    if (o0) origin = toScene(o0.abs);
     for (const t of times) {
       const p = absAt(o, t);
       if (!p) continue;
-      const f = frame === 'sun' ? [0, 0, 0] : centerAbs(frame, t);
-      const s = toScene([p.abs[0] - f[0], p.abs[1] - f[1], p.abs[2] - f[2]]);
-      pos.set(s, n * 3); at[n] = t - base; n++;
+      const s = toScene(p.abs);
+      origin ||= s;
+      pos.set([s[0] - origin[0], s[1] - origin[1], s[2] - origin[2]], n * 3); at[n] = t - base; n++;
     }
     cache.clear();
     const g = new THREE.BufferGeometry();
@@ -140,19 +144,19 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
     g.setAttribute('aT', new THREE.BufferAttribute(at.subarray(0, n), 1));
     tr.line.geometry.dispose();
     tr.line.geometry = g;
-    Object.assign(tr, { frame, from, to, whole, atStart, atEnd, base });
+    Object.assign(tr, { origin: origin || [0, 0, 0], from, to, whole, atStart, atEnd, base });
   }
 
   // ---------- 매 그림 틀 ----------
-  let selected = null; // 궤적을 보일 탐사선
-  let frameKey = 'sun'; // 궤적을 그릴 기준 천체
+  let selected = null; // 이름표를 늘 보일 탐사선(마지막으로 고른 것)
+  const trailOn = new Set(); // 궤적을 켠 탐사선 — 사이드바 스위치(처음 끔, 탐사선을 고르면 켬)
   const tmp = new THREE.Vector3();
   // 위치만 — main.js가 천체 위치를 옮긴 바로 뒤, 초점 위치(focusPosition)를 재기 전에 부른다
   function place(jd, { layerOn, focus, flyFrom }) {
     const t = secOfJd(jd);
     cache.clear();
     for (const o of Object.values(probes)) {
-      const want = o.key === focus || o.key === flyFrom || o.key === selected || layerOn;
+      const want = o.key === focus || o.key === flyFrom || o.key === selected || trailOn.has(o.key) || layerOn;
       let p = null;
       if (want && o.data) p = absAt(o, t);
       if (want && !o.data && !o.loading) load(o.key).catch(e => console.warn('탐사선 자료를 못 받음', o.key, e));
@@ -162,7 +166,7 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
       o.pos = toScene(p.abs);
     }
   }
-  function update(jd, fp, { focus, pxPerRad }) {
+  function update(jd, fp, { focus, pxPerRad, layerOn }) {
     const t = secOfJd(jd);
     for (const o of Object.values(probes)) {
       if (!o.active) { o.mesh.visible = false; continue; }
@@ -178,7 +182,13 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
           const m = src.clone();
           const ext = new THREE.Box3().setFromObject(src).getSize(new THREE.Vector3());
           m.scale.setScalar(MODEL_SCALE * (o.size ? o.size / Math.max(ext.x, ext.y, ext.z) : 1));
-          m.traverse(c => { if (c.material) { c.material = c.material.clone(); c.material.metalness = Math.min(c.material.metalness ?? 0, 0.3); } });
+          m.traverse(c => {
+            if (!c.material) return;
+            c.material = c.material.clone();
+            c.material.metalness = Math.min(c.material.metalness ?? 0, 0.3);
+            const fix = MATERIAL_FIX[c.material.name];
+            if (fix) c.material.color.setRGB(...fix, THREE.LinearSRGBColorSpace);
+          });
           if (o.modelObj) o.mesh.remove(o.modelObj);
           o.mesh.add(m);
           o.modelObj = m;
@@ -191,30 +201,33 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
     const fo = probes[focus];
     const near = fo ? Math.min(0.5, Math.max(1e-6, camera.position.length() * 0.01)) : 0.5;
     if (Math.abs(camera.near - near) > near * 0.2) { camera.near = near; camera.updateProjectionMatrix(); }
-    // 궤적 — 고른 탐사선(카시니면 분리 뒤 하위헌스도)
+    // 궤적 — 스위치를 켠 탐사선(카시니면 분리 뒤 하위헌스도). 레이어 「탐사선」을 끄면 모두 숨김
     const show = new Set();
-    if (selected && probes[selected].data) {
-      show.add(selected);
-      if (selected === 'cassini' && huy.data && huy.active) show.add('huygens');
+    if (layerOn) for (const k of trailOn) {
+      if (!probes[k].data) continue;
+      show.add(k);
+      if (k === 'cassini' && huy.data && huy.active) show.add('huygens');
     }
     for (const [k, tr] of Object.entries(trails)) if (!show.has(k)) tr.line.visible = false;
     for (const k of show) {
       const o = probes[k];
-      const okFrame = !TRAIL_FRAMES[k] || TRAIL_FRAMES[k].includes(frameKey);
       const tr = trailLine(k);
-      if (!okFrame) { tr.line.visible = false; continue; }
+      // 탐사선에 다가가면(모델이 화면에서 커지면) 궤적을 서서히 옅게 해 숨긴다 — 숨긴 동안은 다시 만들지 않는다
+      const camD = o.mesh.position.distanceTo(camera.position);
+      const fade = o.mesh.visible ? trailFade((o.reach / camD) * pxPerRad) : 1;
+      tr.line.visible = fade > 0.01;
+      if (!tr.line.visible) continue;
+      tr.line.material.opacity = fade;
       const span = tr.to - tr.from;
       // 창(긴 궤도선은 지금 시각 둘레만)이 자료 처음·끝에 붙어 있으면 그쪽으로는 다시 만들지 않는다 — 안 그러면 매 틀마다 다시 만든다
       const early = t < tr.from + span / 4 && !tr.atStart, late = t > tr.to - span / 4 && !tr.atEnd;
-      if (tr.frame !== frameKey || (!tr.whole && (early || late))) buildTrail(o, frameKey, t);
+      // 기준점에서 멀어졌는데 카메라가 탐사선 가까이 있으면 다시 만든다(float32 흔들림)
+      const far = tr.origin && o.active &&
+        Math.hypot(o.pos[0] - tr.origin[0], o.pos[1] - tr.origin[1], o.pos[2] - tr.origin[2]) > TRAIL_REBASE * camD;
+      if (!tr.origin || far || (!tr.whole && (early || late))) buildTrail(o, t);
       tr.uNow.value = t - tr.base;
-      // 탐사선에 다가가면(모델이 화면에서 커지면) 궤적을 서서히 옅게 해 숨긴다
-      const fade = o.mesh.visible ? trailFade((o.reach / o.mesh.position.distanceTo(camera.position)) * pxPerRad) : 1;
-      tr.line.material.opacity = fade;
-      tr.line.visible = fade > 0.01;
-      if (!tr.line.visible) continue;
-      const F = byKey[frameKey];
-      tr.line.position.copy(F.mesh.position);
+      const g = tr.origin;
+      tr.line.position.set(g[0] - fp[0], g[1] - fp[1], g[2] - fp[2]); // 탐사선 모델(o.pos − fp)과 같은 셈 — 태양이 원점
     }
   }
 
@@ -253,8 +266,8 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
     probes, load, loadAll, rangeMs, place, update, updateLabels,
     get selected() { return selected; },
     select(key) { selected = key; },
-    setFrame(key) { frameKey = key; },
-    get frame() { return frameKey; },
+    setTrail(key, on) { if (on) trailOn.add(key); else trailOn.delete(key); },
+    trailOn: key => trailOn.has(key),
     activeIn: (range, ms) => ms >= range[0] && (range[2] || ms <= range[1]),
   };
 }

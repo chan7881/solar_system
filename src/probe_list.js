@@ -134,3 +134,7 @@ export function yearsText(range, open) {
   const y0 = new Date(range[0]).getUTCFullYear(), y1 = new Date(range[1]).getUTCFullYear();
   return open ? `${y0}~` : `${y0}–${y1}`;
 }
+
+// 받은 모델의 잘못 든 재질 색(선형 RGB) — NASA Galileo.glb의 「bus:black」은 이름과 달리 파란색(0.235, 0.188, 0.945)이라
+// 카시니 모델의 검은 단열재(black_krinkle 0.184)와 같은 회색으로 바꾼다
+export const MATERIAL_FIX = { 'bus:black': [0.184, 0.184, 0.184] };
