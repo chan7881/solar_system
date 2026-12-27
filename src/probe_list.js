@@ -5,7 +5,7 @@
 // look: 날아갈 천체 key — 'probe'는 탐사선 자신(천체 없는 사건). 소행성 6개는 2026-12-01부터 그 천체를 본다.
 
 export const PROBES = [
-  { key: 'voyager1', name: '보이저 1호', model: 'voyager.glb', size: 5.9, open: true, milestones: [
+  { key: 'voyager1', name: '보이저 1호', model: 'voyager', open: true, milestones: [
     ['1977-09-05', '발사', 'earth', 'start'],
     ['1979-03-05 12:04:35', '목성 최근접 (348,435km)', 'jupiter'],
     ['1980-11-12 05:40:22', '타이탄 근접 (6,587km)', 'titan'],
@@ -14,7 +14,7 @@ export const PROBES = [
     ['2004-12-16', '말단 충격파 통과', 'probe'],
     ['2012-08-25', '태양권계면 통과(성간 공간)', 'probe'],
   ] },
-  { key: 'voyager2', name: '보이저 2호', model: 'voyager.glb', size: 5.9, open: true, milestones: [
+  { key: 'voyager2', name: '보이저 2호', model: 'voyager', open: true, milestones: [
     ['1977-08-20', '발사', 'earth', 'start'],
     ['1979-07-09 22:29:01', '목성 최근접 (721,376km)', 'jupiter'],
     ['1981-08-26 03:24:05', '토성 최근접 (160,691km)', 'saturn'],
@@ -24,7 +24,7 @@ export const PROBES = [
     ['2007-08-30', '말단 충격파 통과', 'probe'],
     ['2018-11-05', '태양권계면 통과', 'probe'],
   ] },
-  { key: 'galileo', name: '갈릴레오', model: 'galileo.glb', size: 5.3, milestones: [
+  { key: 'galileo', name: '갈릴레오', model: 'galileo', milestones: [
     ['1989-10-19', '발사(10-18) 다음 날 — 궤적 시작', 'earth', 'start'],
     ['1990-02-10 05:58:48', '금성 근접 (22,175km)', 'venus'],
     ['1990-12-08 20:34:34', '지구 근접 1 (7,334km)', 'earth'],
@@ -35,7 +35,7 @@ export const PROBES = [
     ['1996-06-27 06:29:07', '가니메데 첫 근접 (3,469km)', 'ganymede'],
     ['2003-09-21', '목성 충돌(임무 끝)', 'jupiter', 'end'],
   ] },
-  { key: 'cassini', name: '카시니', model: 'cassini_huygens.glb', modelAfter: [Date.UTC(2004, 11, 25, 2, 1), 'cassini.glb'], milestones: [
+  { key: 'cassini', name: '카시니', model: 'cassini_huygens', modelAfter: [Date.UTC(2004, 11, 25, 2, 1), 'cassini'], milestones: [
     ['1997-10-15', '발사', 'earth', 'start'],
     ['1998-04-26 13:44:41', '금성 근접 1 (6,336km)', 'venus'],
     ['1999-06-24 20:29:55', '금성 근접 2 (6,654km)', 'venus'],
@@ -51,7 +51,7 @@ export const PROBES = [
     ['2017-04-26', '그랜드 피날레 — 고리 안쪽 첫 통과', 'saturn'],
     ['2017-09-15', '토성 대기 진입(임무 끝)', 'saturn', 'end'],
   ] },
-  { key: 'messenger', name: '메신저', model: 'messenger.glb', milestones: [
+  { key: 'messenger', name: '메신저', model: 'messenger', milestones: [
     ['2004-08-03', '발사', 'earth', 'start'],
     ['2005-08-02 19:13:08', '지구 근접 (8,714km)', 'earth'],
     ['2006-10-24 08:34:00', '금성 근접 1 (9,039km)', 'venus'],
@@ -62,7 +62,7 @@ export const PROBES = [
     ['2011-03-18', '수성 궤도 진입', 'mercury'],
     ['2015-04-30', '수성 충돌(임무 끝)', 'mercury', 'end'],
   ] },
-  { key: 'dawn', name: '돈', model: 'dawn.glb', milestones: [
+  { key: 'dawn', name: '돈', model: 'dawn', milestones: [
     ['2007-09-27', '발사', 'earth', 'start'],
     ['2009-02-18 00:27:58', '화성 근접 (3,939km)', 'mars'],
     ['2011-07-16', '베스타 도착', 'vesta'],
@@ -70,18 +70,18 @@ export const PROBES = [
     ['2015-03-06', '세레스 도착', 'ceres'],
     ['2018-11-01', '연료 소진(임무 끝) — 이 뒤는 마지막 궤도에 둠', 'ceres', 'end'],
   ] },
-  { key: 'newhorizons', name: '뉴호라이즌스', model: 'newhorizons.glb', open: true, milestones: [
+  { key: 'newhorizons', name: '뉴호라이즌스', model: 'newhorizons', open: true, milestones: [
     ['2006-01-19', '발사', 'earth', 'start'],
     ['2007-02-28 05:43:40', '목성 근접 (2,304,505km)', 'jupiter'],
     ['2015-07-14 11:48:29', '명왕성 최근접 (13,676km)', 'pluto'],
     ['2019-01-01 05:33:22', '아로코스 근접 (3,537km)', 'arrokoth'],
   ] },
-  { key: 'lro', name: 'LRO', model: 'lro.glb', size: 3.9, milestones: [
+  { key: 'lro', name: 'LRO', model: 'lro', milestones: [
     ['2009-06-18', '발사', 'earth', 'start'],
     ['2009-06-23', '달 궤도 진입', 'moon'],
     ['2009-09-15', '지도 궤도(고도 약 50km)에서 관측 시작', 'moon'],
   ] },
-  { key: 'rosetta', name: '로제타', model: 'rosetta.glb', milestones: [
+  { key: 'rosetta', name: '로제타', model: 'rosetta', milestones: [
     ['2004-03-02', '발사', 'earth', 'start'],
     ['2005-03-04 22:09:14', '지구 근접 1 (8,332km)', 'earth'],
     ['2007-02-25 01:44:18', '화성 근접 (3,650km)', 'mars'],
@@ -95,7 +95,7 @@ export const PROBES = [
     ['2015-08-13', '혜성 근일점 통과(가장 활발)', 'churyumov'],
     ['2016-09-30', '혜성 표면에 착륙(임무 끝)', 'churyumov', 'end'],
   ] },
-  { key: 'marsexpress', name: '마스 익스프레스', model: 'marsexpress.glb', milestones: [
+  { key: 'marsexpress', name: '마스 익스프레스', model: 'marsexpress', milestones: [
     ['2003-06-02', '발사', 'earth', 'start'],
     ['2003-12-19', '착륙선 비글 2 분리', 'mars'],
     ['2003-12-25', '화성 궤도 진입', 'mars'],
@@ -105,11 +105,7 @@ export const PROBES = [
 ];
 
 // 하위헌스 — 목록에는 따로 두지 않고 카시니 마일스톤(분리~착륙) 동안 따로 보인다
-export const HUYGENS = { key: 'huygens', name: '하위헌스', model: 'huygens.glb' };
-
-// 모델 크기: NASA·ESA 모델 대부분은 m 단위라 장면(km)에는 0.001배. 단위가 다른 셋은 size(가장 긴 변, m)로 맞춘다 —
-// 보이저는 고이득 안테나 지름 3.66m(모델의 둘째 변)에 맞춘 값, 갈릴레오는 높이 5.3m, LRO는 높이 3.9m(NASA 제원)
-export const MODEL_SCALE = 0.001;
+export const HUYGENS = { key: 'huygens', name: '하위헌스', model: 'huygens' };
 
 // 마일스톤 시각(ms). range: 그 탐사선 궤적의 [처음, 끝](ms)
 const parseUtc = s => {
@@ -134,7 +130,3 @@ export function yearsText(range, open) {
   const y0 = new Date(range[0]).getUTCFullYear(), y1 = new Date(range[1]).getUTCFullYear();
   return open ? `${y0}~` : `${y0}–${y1}`;
 }
-
-// 받은 모델의 잘못 든 재질 색(선형 RGB) — NASA Galileo.glb의 「bus:black」은 이름과 달리 파란색(0.235, 0.188, 0.945)이라
-// 카시니 모델의 검은 단열재(black_krinkle 0.184)와 같은 회색으로 바꾼다
-export const MATERIAL_FIX = { 'bus:black': [0.184, 0.184, 0.184] };

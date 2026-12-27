@@ -8,6 +8,7 @@ import { RING_LIGHT_GLSL, RING_SHADOW_GLSL, RING_SLANT_GLSL, ringAlbedoGLSL } fr
 import { MOONS, systemOffsets, moonTrailCache } from './moons.js';
 import { RATES, REALTIME, clampRate, rateText, advanceMs, navGroups, systemOf, LAYERS, defaultLayers, bodyShown, GROUP_LAYER, NAV_SECTIONS, nextOpenProbe } from './nav.js';
 import { initProbes } from './probe_scene.js';
+import { litDir } from './craft_data.js';
 import { PROBES, milestoneMs, yearsText } from './probe_list.js';
 import { flybyView } from './probes.js';
 import { absPos } from './extremes.js';
@@ -721,7 +722,9 @@ function flyTo(key, opts = {}) {
   const total = w[0] + w[1] + w[2] || 1;
   const dur = Math.min(3600, 900 + 260 * total);
   const dir0 = camera.position.clone().sub(tg0).normalize();
-  const dir1 = opts.dir ? opts.dir.clone().normalize() : dir0.clone();
+  const pb = byKey[key], sp = byKey.sun.pos;
+  const dir1 = opts.dir ? opts.dir.clone().normalize()
+    : pb.isProbe && from !== key ? new THREE.Vector3(...litDir(pb.pos.map((v, i) => sp[i] - v), dir0.toArray())) : dir0.clone(); // 탐사선은 햇빛 드는 쪽에서 본다(이미 보고 있으면 돌려 둔 각도 그대로)
   // 궤도 보기처럼 황도 극 가까이에서 내려다보다 떠나면 시선이 돌아올 up(+Y)과 거의 나란해 lookAt이 휘청인다 —
   // 지금 화면 위쪽의 반대편으로 눕혀 60° 높이에서 보게 한다(화면 방향이 이어지게)
   if (!opts.dir && Math.abs(dir1.dot(up1)) > 0.95) {
@@ -790,7 +793,7 @@ for (const b of bodies) {
 }
 
 // 탐사선(byKey에 천체처럼 들어간다 — bodies에는 없음)
-const probeScene = initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene: eclipticToScene, absPos, bodyAxes,
+const probeScene = initProbes({ renderer, scene, camera, byKey, labelLayer, uiAlpha, toScene: eclipticToScene, absPos, bodyAxes,
   onPick: key => { selectProbe(key); setProbeOpen(key); flyTo(key); } });
 // 도구(궤도 보기·거리 재기)는 천체만 다룬다 — 탐사선을 보고 있으면 그 탐사선이 있는 영역의 천체로
 const bodyFocus = () => (byKey[state.focus].isProbe ? byKey[state.focus].center ?? 'earth' : state.focus);

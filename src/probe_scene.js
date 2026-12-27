@@ -1,10 +1,11 @@
 // 탐사선 화면 — 위치·이름표·3D 모델·궤적 선. 계산은 probes.js(순수 함수), 목록·마일스톤은 probe_list.js.
 // 탐사선은 byKey에 천체처럼 넣는다(flyTo·초점이 pos·reach·mesh를 쓴다). bodies 배열에는 넣지 않는다.
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
-import { DRACOLoader } from '../vendor/three/loaders/DRACOLoader.js';
+import { makeCraft } from './craft.js';
+import { CRAFT } from './craft_data.js';
+import { PV } from './albedo.js';
 import { makeProbe, probePos, boundCenter, trailFrame, trailTimes, trailFade, secOfJd, J2000_JD } from './probes.js';
-import { PROBES, HUYGENS, MODEL_SCALE, MATERIAL_FIX, modelFileAt } from './probe_list.js';
+import { PROBES, HUYGENS, modelFileAt } from './probe_list.js';
 import { julianDateTT, utcMsOfTT } from './ephemeris.js';
 
 const secOfMs = ms => secOfJd(julianDateTT(ms));
@@ -14,7 +15,6 @@ const DIR = 'textures/probes/';
 const TRAIL_COLOR = 0x8a8785;       // 이름표·목록 점 색 — 혜성 궤도선과 같은 회색(혜성 핵 색을 흰색 쪽으로 35%)
 const LINE_COLOR = 0xffffff;        // 궤적 선은 흰색(2026-12-01 사용자 결정)
 const PAST_A = 1.0, FUTURE_A = 0.5; // 지나온 길 · 앞길
-const DEFAULT_REACH = 0.01;         // km — 모델을 받기 전 크기(약 10m)
 const MODEL_NEAR_KM = 2e4;          // 이보다 가까우면 모델을 받는다
 // 궤적 좌표계(2026-12-01 사용자 결정): 기본은 태양 중심. 탐사선이 붙잡혀 도는 천체(또는 그 계)를 카메라가 보고 있으면
 // 그 천체 중심(probes.js trailFrame) — 태양 중심만 쓰면 궤도 진입 뒤 궤적이 행성을 따라 늘어진다. 탐사선마다 따로 정한다.
@@ -22,12 +22,7 @@ const MODEL_NEAR_KM = 2e4;          // 이보다 가까우면 모델을 받는�
 // 탐사선이 기준점에서 카메라 거리의 이 배수보다 멀어지면 다시 만든다(오차 ≈ 거리×6e-8이 화면 0.5px 안)
 const TRAIL_REBASE = 1000;
 
-export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene, absPos, bodyAxes, onPick }) {
-  const draco = new DRACOLoader().setDecoderPath('vendor/three/draco/');
-  const gltf = new GLTFLoader().setDRACOLoader(draco);
-  const models = {}; // 파일 → Promise<Object3D>
-  const loadModel = file => (models[file] ||= new Promise((ok, no) => gltf.load(DIR + 'models/' + file, g => ok(g.scene), undefined, no)));
-
+export function initProbes({ renderer, scene, camera, byKey, labelLayer, uiAlpha, toScene, absPos, bodyAxes, onPick }) {
   const entries = [...PROBES, { ...HUYGENS, hidden: true }];
   const probes = {};
   let centers = null;
@@ -44,8 +39,8 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
     el.style.display = 'none';
     el.addEventListener('click', () => onPick(p.key));
     labelLayer.appendChild(el);
-    const o = { ...p, isProbe: true, color: TRAIL_COLOR, reach: DEFAULT_REACH, pos: [0, 0, 0], mesh: group, label: el,
-      albedo: byKey.earth.albedo, data: null, loading: null, center: null, modelFile: null, modelObj: null };
+    const o = { ...p, isProbe: true, color: TRAIL_COLOR, reach: CRAFT[p.model].view * 0.001, pos: [0, 0, 0], mesh: group, label: el,
+      albedo: byKey.earth.albedo, data: null, loading: null, center: null, modelFile: null, modelObj: null, craft: null, crafts: {} };
     probes[p.key] = o;
     byKey[p.key] = o;
   }
@@ -172,36 +167,47 @@ export function initProbes({ scene, camera, byKey, labelLayer, uiAlpha, toScene,
       o.pos = toScene(p.abs);
     }
   }
+  // 자세(안테나는 지구로, 전지판은 해로 — craft_data.js CRAFT)와 가까운 천체가 되비추는 빛
+  function poseCraft(o) {
+    const to = key => { const p = byKey[key].pos, d = [p[0] - o.pos[0], p[1] - o.pos[1], p[2] - o.pos[2]], l = Math.hypot(...d); return { d: d.map(v => v / l), l }; };
+    const sun = to('sun').d, dirs = { sun, earth: to('earth').d };
+    const b = o.center && o.center !== 'sun' ? byKey[o.center] : null;
+    let glow = null;
+    if (b) {
+      const { d, l } = to(o.center), ang = Math.asin(Math.min(1, b.reach / l));
+      dirs.body = d;
+      if (ang > 0.02) { // 천체 원반의 밝기 = 반사율 × 보이는 낮 면의 비율 × 해 세기(3 × 재질 눈금 π/2 ÷ π)
+        const lit = (1 - (d[0] * sun[0] + d[1] * sun[1] + d[2] * sun[2])) / 2, c = new THREE.Color(b.color ?? 0x999999), k = 1.5 * lit * (PV[o.center] ?? 0.2) / Math.max(c.r, c.g, c.b);
+        glow = { ang, col: [c.r * k, c.g * k, c.b * k] };
+      }
+    }
+    o.craft.update(dirs, glow);
+  }
   function update(jd, fp, { focus, pxPerRad, layerOn }) {
     const t = secOfJd(jd);
     for (const o of Object.values(probes)) {
-      if (!o.active) { o.mesh.visible = false; continue; }
+      if (!o.active) { o.mesh.visible = false; o.craft?.release(); continue; }
       o.mesh.position.set(o.pos[0] - fp[0], o.pos[1] - fp[1], o.pos[2] - fp[2]);
       o.mesh.visible = true;
       // 모델 — 가까울 때 받고, 화면에서 1.5px보다 크면 보인다
       const dist = o.mesh.position.distanceTo(camera.position);
       const file = modelFileOf(o, t);
-      if (dist < MODEL_NEAR_KM && o.modelFile !== file) {
+      if (dist < MODEL_NEAR_KM && o.modelFile !== file && performance.now() >= (o.retryAt ?? 0)) {
         o.modelFile = file;
-        loadModel(file).then(src => {
+        (o.crafts[file] ||= makeCraft(file, renderer)).then(c => {
           if (o.modelFile !== file) return;
-          const m = src.clone();
-          const ext = new THREE.Box3().setFromObject(src).getSize(new THREE.Vector3());
-          m.scale.setScalar(MODEL_SCALE * (o.size ? o.size / Math.max(ext.x, ext.y, ext.z) : 1));
-          m.traverse(c => {
-            if (!c.material) return;
-            c.material = c.material.clone();
-            c.material.metalness = Math.min(c.material.metalness ?? 0, 0.3);
-            const fix = MATERIAL_FIX[c.material.name];
-            if (fix) c.material.color.setRGB(...fix, THREE.LinearSRGBColorSpace);
-          });
-          if (o.modelObj) o.mesh.remove(o.modelObj);
-          o.mesh.add(m);
-          o.modelObj = m;
-          o.reach = new THREE.Box3().setFromObject(m).getBoundingSphere(new THREE.Sphere()).radius;
-        }, e => console.warn('탐사선 모델을 못 불러옴', file, e));
+          if (o.modelObj) { o.mesh.remove(o.modelObj); o.craft.release(); }
+          o.mesh.add(c.mesh);
+          o.modelObj = c.mesh;
+          o.craft = c;
+        }).catch(e => { // 5초 뒤 다시 받는다
+          console.warn('탐사선 모델을 못 불러옴', file, e);
+          delete o.crafts[file];
+          if (o.modelFile === file) { o.modelFile = null; o.retryAt = performance.now() + 5000; }
+        });
       }
       if (o.modelObj) o.modelObj.visible = (o.reach / dist) * pxPerRad > 1.5;
+      if (o.modelObj?.visible) poseCraft(o); else o.craft?.release();
     }
     // 가까운 탐사선을 볼 때는 카메라 가까운 면을 당긴다(모델이 수 m — 평소 0.5km면 잘린다)
     const fo = probes[focus];

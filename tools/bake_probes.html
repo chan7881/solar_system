@@ -1,0 +1,69 @@
+<!doctype html><meta charset="utf-8"><title>굽는 중</title><pre id="o"></pre>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.min.js"}}</script>
+<script type="module">
+// 탐사선 모형 굽기 — bake_probes.py가 띄운다. AO는 192방향 깊이 지도로 잰다.
+import * as T from 'three';
+import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
+import { DRACOLoader } from '../vendor/three/loaders/DRACOLoader.js';
+// k 배율(m로) · edge 가장 긴 모서리(m, 큰 면을 잘게) · c 원점(원본 단위) · skip 뺄 재질
+const SPEC = /*SPEC*/{
+  voyager: { skip: [''], k: 0.958, edge: 0.3 },
+  cassini: { skip: [''], edge: 0.4 },
+  cassini_huygens: { skip: [''], edge: 0.4 },
+  huygens: { skip: [''], edge: 0.12 },
+  newhorizons: { skip: ['transparent', ''], edge: 0.16, k: 1.117 },
+  dawn: { skip: [''], edge: 0.35 },
+  rosetta: { skip: [''], edge: 0.5 },
+  galileo: { skip: [''], k: 11 / 186.7, edge: 0.35 },        // 자력계 막대 끝이 중심축에서 11m(NASA)
+  messenger: { skip: [''], edge: 0.2 },
+  lro: { skip: [''], k: 4.27 / 32.22, edge: 99 },             // 전지판 폭 4.27m
+  marsexpress: { skip: [], k: 12 / 3.44, c: [0, 4 * 3.44 / 12, 0], edge: 0.4 },        // 전지판 끝에서 끝 12m(긴 막대는 MARSIS 안테나 40m)
+}/*END*/;
+const log = (...a) => { document.getElementById('o').textContent += a.join(' ') + '\n'; };
+const q = new URLSearchParams(location.search), names = q.get('names')?.split(',') ?? Object.keys(SPEC);
+const d = new DRACOLoader(); d.setDecoderPath('../vendor/three/draco/');
+const L = new GLTFLoader(); L.setDRACOLoader(d);
+const save = async (name, body) => { const r = await fetch('/save/' + name, { method: 'POST', body }); if (!r.ok) throw new Error(`저장 실패 ${name} ${r.status}`); };
+async function bake(n) {
+    const tris = new Map(), info = {}, texs = {}, put = (k) => { if (!tris.has(k)) tris.set(k, []); return tris.get(k); };
+    const g = await L.loadAsync('../textures/probes/models/' + n + '.glb'); g.scene.updateMatrixWorld(true);
+      g.scene.traverse((o) => { if (!o.isMesh) return; let G = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry; if (!G.attributes.normal) G.computeVertexNormals(); const nm = new T.Matrix3().getNormalMatrix(o.matrixWorld), m = o.material, A = put(m.name), P = G.attributes.position, N = G.attributes.normal, U = G.attributes.uv; info[m.name] = { col: m.color.toArray(), met: m.metalness, rgh: m.roughness, tex: !!m.map }; if (m.map && !texs[m.name]) { const im = m.map.image, c = document.createElement("canvas"), q = Math.min(1, 1024 / Math.max(im.width, im.height)); c.width = Math.round(im.width * q); c.height = Math.round(im.height * q); const x = c.getContext("2d"); x.fillStyle = "#888"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); texs[m.name] = c.toDataURL("image/jpeg", 0.92); }
+        const V = (i) => ({ p: new T.Vector3().fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld), n: new T.Vector3().fromBufferAttribute(N, i).applyMatrix3(nm).normalize(), u: U ? [U.getX(i), U.getY(i)] : [0, 0] }); for (let i = 0; i < P.count; i += 3) A.push([V(i), V(i + 1), V(i + 2)]); });
+    // 크기 맞춤과 가운데
+    const cf = SPEC[n] || {}, k = cf.k || 1, c = new T.Vector3(...(cf.c || [0, 0, 0])), box = new T.Box3(); for (const L of tris.values()) for (const t of L) for (const v of t) { v.p.sub(c).multiplyScalar(k); box.expandByPoint(v.p); }
+    if (cf.skip) cf.skip.forEach((q) => tris.delete(q));
+    let R = 0; for (const L of tris.values()) for (const t of L) for (const v of t) R = Math.max(R, Math.abs(v.p.x), Math.abs(v.p.y), Math.abs(v.p.z));
+    // 큰 면은 잘게 — 가려진 정도를 꼭짓점에 담으려고
+    const mx = cf.edge || R / 40, mid = (a, b) => ({ p: a.p.clone().lerp(b.p, 0.5), n: a.n.clone().lerp(b.n, 0.5).normalize(), u: [(a.u[0] + b.u[0]) / 2, (a.u[1] + b.u[1]) / 2] });
+    for (const [q, L] of tris) { const O = [], St = L.slice(); while (St.length) { const t = St.pop(), e = [t[0].p.distanceTo(t[1].p), t[1].p.distanceTo(t[2].p), t[2].p.distanceTo(t[0].p)], i = e.indexOf(Math.max(...e)); if (e[i] <= mx) { O.push(t); continue; } const m = mid(t[i], t[(i + 1) % 3]), z = t[(i + 2) % 3]; St.push([t[i], m, z], [{ ...m, p: m.p.clone(), n: m.n.clone() }, t[(i + 1) % 3], { ...z, p: z.p.clone(), n: z.n.clone() }]); } tris.set(q, O); }
+    // 길이 0인 법선(원본에 드물게 있다)은 면의 법선으로
+    for (const O of tris.values()) for (const t of O) for (const v of t) if (!(v.n.length() > 0.5)) { v.n.copy(t[1].p).sub(t[0].p).cross(t[2].p.clone().sub(t[0].p)); if (v.n.lengthSq() < 1e-16) v.n.set(0, 1, 0); v.n.normalize(); }
+    let N0 = 0; const G = []; for (const [q, L] of tris) { G.push({ m: q, s: N0, c: 3 * L.length, ...info[q] }); N0 += 3 * L.length; } const P = new Float32Array(3 * N0), NN = new Float32Array(3 * N0), U = new Float32Array(2 * N0); let i = 0; for (const L of tris.values()) for (const t of L) for (const v of t) { P.set([v.p.x, v.p.y, v.p.z], 3 * i); NN.set([v.n.x, v.n.y, v.n.z], 3 * i); U.set(v.u, 2 * i); i++; }
+    // AO
+    const SZ = 1024, rn = new T.WebGLRenderer(), rt = new T.WebGLRenderTarget(SZ, SZ, { type: T.FloatType, format: T.RedFormat }), gm = new T.BufferGeometry(); gm.setAttribute("position", new T.BufferAttribute(P, 3)); const ms = new T.Mesh(gm, new T.ShaderMaterial({ side: T.DoubleSide, vertexShader: "varying float z; void main(){ vec4 v = modelViewMatrix*vec4(position,1.); z = -v.z; gl_Position = projectionMatrix*v; }", fragmentShader: "varying float z; void main(){ gl_FragColor = vec4(z); }" })), sc = new T.Scene(); sc.add(ms); rn.setClearColor(0xffffff, 1);
+    const far = new Float32Array(SZ * SZ), Rb = R * 1.75, cm = new T.OrthographicCamera(-Rb, Rb, Rb, -Rb, 0.01, 4 * Rb), A = new Float32Array(N0), W = new Float32Array(N0), ND = 192, eps = 0.02 + 2.2 * Rb / SZ; sc.background = new T.Color(1e6, 1e6, 1e6);
+    for (let d = 0; d < ND; d++) { const z = 1 - (2 * d + 1) / ND, r = Math.sqrt(1 - z * z), a = d * 2.399963, D = new T.Vector3(r * Math.cos(a), z, r * Math.sin(a)); cm.position.copy(D).multiplyScalar(2 * Rb); cm.up.set(Math.abs(z) > 0.9 ? 1 : 0, Math.abs(z) > 0.9 ? 0 : 1, 0); cm.lookAt(0, 0, 0); cm.updateMatrixWorld(); rn.setRenderTarget(rt); rn.render(sc, cm); rn.readRenderTargetPixels(rt, 0, 0, SZ, SZ, far); const e = cm.matrixWorldInverse.elements;
+      for (let q = 0; q < N0; q++) { const w = NN[3 * q] * D.x + NN[3 * q + 1] * D.y + NN[3 * q + 2] * D.z; if (w <= 0.02) continue; const x = P[3 * q] + NN[3 * q] * eps, y = P[3 * q + 1] + NN[3 * q + 1] * eps, zz = P[3 * q + 2] + NN[3 * q + 2] * eps, vx = e[0] * x + e[4] * y + e[8] * zz + e[12], vy = e[1] * x + e[5] * y + e[9] * zz + e[13], vz = -(e[2] * x + e[6] * y + e[10] * zz + e[14]), px = Math.floor((vx / Rb * 0.5 + 0.5) * SZ), py = Math.floor((vy / Rb * 0.5 + 0.5) * SZ); W[q] += w; if (px < 0 || py < 0 || px >= SZ || py >= SZ || far[py * SZ + px] > vz - eps * 0.6 || far[py * SZ + px] === 0) A[q] += w; } }
+    // 담기: 같은 꼭짓점은 하나로 묶는다. 형식 — src/craft_data.js parseCraft
+    const key = new Map(), idx = new Uint32Array(N0), V = []; let mean = 0;
+    for (let q = 0; q < N0; q++) {
+      const v = W[q] > 0 ? A[q] / W[q] : 1; mean += v;
+      const e = [0, 1, 2].map((j) => Math.round(P[3 * q + j] / R * 32767)); e.push(Math.round(v * 255) * 128);
+      for (let j = 0; j < 3; j++) e.push(Math.round(NN[3 * q + j] * 127));
+      for (let j = 0; j < 2; j++) e.push(Math.round(Math.min(1, Math.max(0, U[2 * q + j])) * 65535));
+      const ks = e.join(); let id = key.get(ks); if (id === undefined) { id = V.length; key.set(ks, id); V.push(e); } idx[q] = id;
+    }
+    const nv = V.length, big = nv > 65535, H = new TextEncoder().encode(JSON.stringify({ n: nv, ni: N0, big, R, box: [box.min.toArray(), box.max.toArray()], groups: G.map((g) => ({ m: g.m, s: g.s, c: g.c })) })), pad = (4 - (H.length % 4)) % 4, o0 = 4 + H.length + pad;
+    const buf = new ArrayBuffer(o0 + nv * 16 + N0 * (big ? 4 : 2)), u8 = new Uint8Array(buf); new DataView(buf).setUint32(0, H.length + pad, true); u8.fill(32, 4, o0); u8.set(H, 4);
+    const a = new Int16Array(buf, o0, 4 * nv), nq = new Int8Array(buf, o0 + 8 * nv, 4 * nv), uq = new Uint16Array(buf, o0 + 12 * nv, 2 * nv);
+    V.forEach((e, q) => { a.set(e.slice(0, 4), 4 * q); nq.set(e.slice(4, 7), 4 * q); uq.set(e.slice(7), 2 * q); });
+    (big ? new Uint32Array(buf, o0 + 16 * nv, N0) : new Uint16Array(buf, o0 + 16 * nv, N0)).set(idx);
+    log(n, N0 / 3, '면', nv, '꼭짓점', 'AO평균', (mean / N0).toFixed(3), '크기', box.getSize(new T.Vector3()).toArray().map((x) => x.toFixed(2)).join('×'));
+    // 접시 안테나 크기를 재려고 재질별 상자
+    let q0 = 0; for (const g of G) { const bb = new T.Box3(); for (let q = g.s; q < g.s + g.c; q++) bb.expandByPoint(new T.Vector3(P[3 * q], P[3 * q + 1], P[3 * q + 2])); log("   ", g.m, bb.min.toArray().map((x) => x.toFixed(2)).join(), "~", bb.max.toArray().map((x) => x.toFixed(2)).join()); }
+    await save(n + '.bin', u8);
+    for (const [k, v] of Object.entries(texs)) await save(n + '_' + (k || 'none').replace(/\W/g, '_') + '.jpg', await (await fetch(v)).blob());
+    rn.dispose(); rn.forceContextLoss();
+}
+try { for (const n of names) await bake(n); document.title = '끝'; } catch (e) { log('오류', e.stack); document.title = '오류'; }
+</script>
